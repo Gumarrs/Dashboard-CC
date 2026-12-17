@@ -72,6 +72,8 @@ export interface MockDriveNode {
   modifiedTime: string;
   trashed: boolean;
   url: string;
+  targetId?: string;
+  targetMimeType?: string;
   blobBytes?: Buffer;
   blobMime?: string;
   sharing?: { access: string; permission: string };
@@ -168,7 +170,7 @@ function buildStoreDataAnalysisSpreadsheet(
   storeName: string,
   year: number,
   month1: number,
-  profile: 'kelapa_dua' | 'bojongsari' | 'jatiasih' | 'bsd'
+  profile: string
 ): MockSpreadsheetModel {
   const daysInMonth = 31;
   const soWidth = 10 + daysInMonth * 3; // col index 10 + (day-1)*3
@@ -534,7 +536,7 @@ function buildFindingSpreadsheet(id: string, name: string, year: number, month1:
   };
   const valStatus: MockDataValidationRule = {
     criteriaType: 'VALUE_IN_LIST',
-    criteriaValues: [['NEED FOLLOW UP', 'OPEN', 'ON PROGRESS', 'DONE', 'ADJUST BY CC', 'CLEAR']],
+    criteriaValues: [['NEED FOLLOW UP', 'OPEN', 'ON PROGRESS', 'DONE', 'ADJUST BY CC', 'CLEAR', 'NOT CLEAR']],
     allowInvalid: true
   };
   const valFollowUp: MockDataValidationRule = {
@@ -565,14 +567,27 @@ function buildFindingSpreadsheet(id: string, name: string, year: number, month1:
     const rows: MockCellMeta[][] = [header];
     if (stores.includes('KELAPA DUA')) {
       rows.push(
-        makeFindingRow(4, 'KELAPA DUA', 'VARIANCE', 'VARIANCE - USAGE', 'MANGGA HARUM MANIS', 'DONE', 'ADJUST BY CC'),
-        makeFindingRow(5, 'KELAPA DUA', 'VARIANCE', 'VARIANCE - USAGE', 'ALPUKAT MENTEGA', 'NEED FOLLOW UP', 'KONFIRMASI STORE'),
+        makeFindingRow(4, 'KELAPA DUA', 'VARIANCE', 'VARIANCE - USAGE', 'MANGGA HARUM MANIS', 'CLEAR', 'ADJUST BY CC'),
+        makeFindingRow(5, 'KELAPA DUA', 'VARIANCE', 'VARIANCE - USAGE', 'ALPUKAT MENTEGA', 'NOT CLEAR', 'KONFIRMASI STORE'),
         makeFindingRow(4, 'KELAPA DUA', 'PENYUSUTAN', 'PENYUSUTAN', 'SEMANGKA MERAH', 'ON PROGRESS', 'CHECK ULANG SO')
       );
-    } else {
+    }
+    if (stores.includes('BOJONGSARI')) {
       rows.push(
-        makeFindingRow(6, stores[0], 'PENYUSUTAN', 'PENYUSUTAN', 'MELON ROCK', 'NEED FOLLOW UP', 'KONFIRMASI STORE'),
-        makeFindingRow(7, stores[0], 'VARIANCE', 'VARIANCE - USAGE', 'STRAWBERRY FROZEN', 'DONE', 'SUDAH DIADJUST')
+        makeFindingRow(3, 'BOJONGSARI', 'VARIANCE', 'VARIANCE - USAGE', 'ALPUKAT MENTEGA', 'CLEAR', 'ADJUST BY CC'),
+        makeFindingRow(6, 'BOJONGSARI', 'KITCHEN', 'KITCHEN SUPPLIES - SO', 'SARUNG TANGAN PLASTIK', 'NOT CLEAR', 'KONFIRMASI STORE')
+      );
+    }
+    if (stores.includes('JATIASIH')) {
+      rows.push(
+        makeFindingRow(5, 'JATIASIH', 'PENYUSUTAN', 'PENYUSUTAN', 'MELON ROCK', 'NOT CLEAR', 'KONFIRMASI STORE'),
+        makeFindingRow(7, 'JATIASIH', 'VARIANCE', 'VARIANCE - USAGE', 'STRAWBERRY FROZEN', 'CLEAR', 'ADJUST BY CC')
+      );
+    }
+    if (stores.includes('SERANG L&D')) {
+      rows.push(
+        makeFindingRow(4, 'SERANG L&D', 'PENYUSUTAN', 'PENYUSUTAN', 'BUAH NAGA MERAH', 'CLEAR', 'ADJUST BY CC'),
+        makeFindingRow(6, 'SERANG L&D', 'VARIANCE', 'VARIANCE - USAGE', 'JERUK PERAS', 'NOT CLEAR', 'KONFIRMASI STORE')
       );
     }
     return rows;
@@ -581,7 +596,7 @@ function buildFindingSpreadsheet(id: string, name: string, year: number, month1:
   const storeHandleRows: MockCellMeta[][] = [
     padRow([cell('NO'), cell('REGION 1'), cell('REGION 2')], 4),
     padRow([cell(1), cell('KELAPA DUA'), cell('JATIASIH')], 4),
-    padRow([cell(2), cell('BOJONGSARI'), cell('BSD')], 4)
+    padRow([cell(2), cell('BOJONGSARI'), cell('SERANG L&D')], 4)
   ];
 
   return {
@@ -592,7 +607,7 @@ function buildFindingSpreadsheet(id: string, name: string, year: number, month1:
     sheets: [
       { id: 201, name: 'STORE HANDLE', hidden: false, rows: storeHandleRows, merges: [], protections: [], conditionalRules: [] },
       { id: 202, name: 'REGION 1', hidden: false, rows: makeRegionRows(['KELAPA DUA', 'BOJONGSARI']), merges: [], protections: [], conditionalRules: [] },
-      { id: 203, name: 'REGION 2', hidden: false, rows: makeRegionRows(['JATIASIH', 'BSD']), merges: [], protections: [], conditionalRules: [] }
+      { id: 203, name: 'REGION 2', hidden: false, rows: makeRegionRows(['JATIASIH', 'SERANG L&D']), merges: [], protections: [], conditionalRules: [] }
     ]
   };
 }
@@ -851,7 +866,7 @@ export function createMockDriveSheetsStore(): MockDriveSheetsStore {
     ['MockMonthFolder2026Desember01']
   );
   addSpreadsheet(
-    buildStoreDataAnalysisSpreadsheet('MockStoreDes2026Bojongsari001', 'DATA ANALYSIS - BOJONGSARI', 'BOJONGSARI', 2026, 12, 'bojongsari'),
+    buildStoreDataAnalysisSpreadsheet('MockStoreDes2026Bojongsari001', '32. Data Analysis - 2026 - Desember - Bojong Sari', 'BOJONGSARI', 2026, 12, 'bojongsari'),
     ['MockMonthFolder2026Desember01']
   );
   addSpreadsheet(
@@ -859,9 +874,34 @@ export function createMockDriveSheetsStore(): MockDriveSheetsStore {
     ['MockMonthFolder2026Desember01']
   );
   addSpreadsheet(
-    buildStoreDataAnalysisSpreadsheet('MockStoreDes2026BsdLd00000001', 'DATA ANALYSIS - BSD (L&D)', 'BSD', 2026, 12, 'bsd'),
+    buildStoreDataAnalysisSpreadsheet('MockStoreDes2026SerangLd00001', 'DATA ANALYSIS L&D - SERANG', 'SERANG', 2026, 12, 'serang'),
     ['MockMonthFolder2026Desember01']
   );
+  addSpreadsheet(
+    buildStoreDataAnalysisSpreadsheet('MockStoreDes2026CopyCar000001', 'Copy of DATA ANALYSIS - CAR', 'CAR', 2026, 12, 'car_copy'),
+    ['MockMonthFolder2026Desember01']
+  );
+  addSpreadsheet(
+    buildStoreDataAnalysisSpreadsheet('MockStoreDes2026PacCopy000001', 'DATA ANALYSIS - PAC (1)', 'PAC', 2026, 12, 'pac_copy'),
+    ['MockMonthFolder2026Desember01']
+  );
+  addSpreadsheet(
+    buildStoreDataAnalysisSpreadsheet('MockStoreDes2026NonStore00001', 'Laporan Harian Januari', 'LAPORAN', 2026, 12, 'non_store'),
+    ['MockMonthFolder2026Desember01']
+  );
+  addSpreadsheet(
+    buildStoreDataAnalysisSpreadsheet('MockStoreDes2026MonthOnly0001', 'DATA ANALYSIS - MEI', 'MEI', 2026, 12, 'month_only'),
+    ['MockMonthFolder2026Desember01']
+  );
+  files.set('MockStoreDes2026CarXlsx000001', {
+    id: 'MockStoreDes2026CarXlsx000001',
+    name: 'DATA ANALYSIS - CAR.xlsx',
+    mimeType: MIME_XLSX,
+    parents: ['MockMonthFolder2026Desember01'],
+    modifiedTime: '2026-12-16T08:45:00.000Z',
+    trashed: false,
+    url: 'https://drive.google.com/file/d/MockStoreDes2026CarXlsx000001/view'
+  });
   addSpreadsheet(
     buildStoreDataAnalysisSpreadsheet('MockStoreNov2026KelapaDua0001', 'DATA ANALYSIS - KELAPA DUA', 'KELAPA DUA', 2026, 11, 'kelapa_dua'),
     ['MockMonthFolder2026November01']
@@ -915,9 +955,9 @@ export function createMockDriveSheetsStore(): MockDriveSheetsStore {
   // 4) PAC Petty Cash Folder (16K8_7r8BsbgOkNKIP5BkfbwQzo757HsK)
   const PAC_FOLDER = '16K8_7r8BsbgOkNKIP5BkfbwQzo757HsK';
   addFolder(PAC_FOLDER, 'PETTY CASH STORES', []);
-  addSpreadsheet(buildPacSpreadsheet('MockPacFileKelapaDua0000001', 'PETTY CASH - KELAPA DUA 2026', 1.0), [PAC_FOLDER]);
-  addSpreadsheet(buildPacSpreadsheet('MockPacFileBojongsari000001', 'PETTY CASH - BOJONGSARI 2026', 0.88), [PAC_FOLDER]);
-  addSpreadsheet(buildPacSpreadsheet('MockPacFileJatiasih00000001', 'PETTY CASH - JATIASIH 2026', 1.15), [PAC_FOLDER]);
+  addSpreadsheet(buildPacSpreadsheet('MockPacFileKelapaDua0000001', '1. LAPORAN CASH JA - KELAPA DUA', 1.0), [PAC_FOLDER]);
+  addSpreadsheet(buildPacSpreadsheet('MockPacFileBojongsari000001', '2. LAPORAN CASH JA - BOJONGSARI', 0.88), [PAC_FOLDER]);
+  addSpreadsheet(buildPacSpreadsheet('MockPacFileJatiasih00000001', '3. LAPORAN CASH JA - JATIASIH', 1.15), [PAC_FOLDER]);
 
   // 5) RMD Source XLSX (1UAQ6Me5fH8KjErPmBmboeEAlfKvZVRT5)
   const RMD_XLSX_ID = '1UAQ6Me5fH8KjErPmBmboeEAlfKvZVRT5';

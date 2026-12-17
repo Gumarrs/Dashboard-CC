@@ -217,19 +217,266 @@
     modal.setAttribute('aria-hidden', 'false');
   }
 
+  // In-memory Google Workspace OAuth state (NEVER persisted to localStorage or sessionStorage)
+  var hasNativeGas = typeof window.google !== 'undefined' && window.google && window.google.script && window.google.script.run;
+  var authState = {
+    isCheckingAuth: !hasNativeGas,
+    needsAuth: !hasNativeGas,
+    isSigningIn: false,
+    user: null,
+    notice: ''
+  };
+  var cachedAccessToken = null;
+  var authModulePromise = null;
+  var authApiCtx = null;
+
+  var MUTATING_WORKSPACE_RPCS = {
+    runAutoFindingFromSidebar: 'Menulis hasil Auto Finding ke file Finding bulanan (Google Sheets).',
+    runAutoHighlightFromSidebar: 'Memberi warna highlight (#ea4335) pada sel temuan di file Data Analysis (Google Sheets).',
+    runAutoUpdateStatusFromSidebar: 'Memperbarui status kolom temuan di file Finding bulanan (Google Sheets).',
+    runAutoLockFromSidebar: 'Mengunci atau membuka kunci proteksi sheet/range di file Data Analysis (Google Sheets).',
+    runQuickAdjustFromSidebar: 'Mengubah data adjustment pada file Data Analysis store dan/atau sheet Finding (Google Sheets).',
+    executeAutoFinding: 'Menulis baris temuan baru ke sheet REGION 1 / REGION 2 di Google Sheets.',
+    executeAutoHighlight: 'Memberi warna highlight langsung di spreadsheet Data Analysis store.',
+    executeAutoUpdateStatus: 'Memperbarui status tindak lanjut temuan di Google Sheets Finding.',
+    executeAutoLock: 'Menerapkan atau melepas proteksi range pada Google Sheets Data Analysis.',
+    pasangTrigger: 'Mengonversi master .xlsx di Google Drive dan memasang sinkronisasi jadwal.'
+  };
+
+  function requestMutationConfirmation(fnName, args) {
+    return new Promise(function (resolve) {
+      var desc = MUTATING_WORKSPACE_RPCS[fnName];
+      if (!desc) {
+        resolve(true);
+        return;
+      }
+      var modal = document.getElementById('ccConfirmModal');
+      var msgEl = document.getElementById('ccConfirmMessage');
+      var okBtn = document.getElementById('ccConfirmProceedBtn');
+      var cancelBtn = document.getElementById('ccConfirmCancelBtn');
+      var closeBtn = document.getElementById('ccConfirmCloseBtn');
+      if (!modal || !msgEl || !okBtn || !cancelBtn || !closeBtn) {
+        resolve(false);
+        return;
+      }
+
+      var targetHint = '';
+      if (args && args[0] && typeof args[0] === 'object') {
+        var p = args[0];
+        if (Array.isArray(p.selectedStores) && p.selectedStores.length) {
+          targetHint = '\nStore terdampak (' + p.selectedStores.length + '): ' + p.selectedStores.slice(0, 6).join(', ') + (p.selectedStores.length > 6 ? ', ...' : '');
+        } else if (p.store) {
+          targetHint = '\nStore target: ' + p.store;
+        }
+      }
+      msgEl.textContent = desc + targetHint + '\n\nPastikan pilihan Anda sudah benar sebelum melanjutkan perubahan di Google Drive / Google Sheets.';
+
+      function cleanup(result) {
+        modal.classList.remove('open');
+        modal.setAttribute('aria-hidden', 'true');
+        okBtn.removeEventListener('click', onConfirm);
+        cancelBtn.removeEventListener('click', onCancel);
+        closeBtn.removeEventListener('click', onCancel);
+        resolve(result);
+      }
+      function onConfirm() { cleanup(true); }
+      function onCancel() { cleanup(false); }
+
+      okBtn.addEventListener('click', onConfirm);
+      cancelBtn.addEventListener('click', onCancel);
+      closeBtn.addEventListener('click', onCancel);
+      modal.classList.add('open');
+      modal.setAttribute('aria-hidden', 'false');
+    });
+  }
+
+  function updateAuthUI() {
+    var gate = document.getElementById('ccAuthGate');
+    var checkingEl = document.getElementById('ccAuthCheckingState');
+    var signedOutEl = document.getElementById('ccAuthSignedOutState');
+    var noticeEl = document.getElementById('ccAuthNotice');
+    var signInBtn = document.getElementById('ccGoogleSignInBtn');
+    var signOutBtn = document.getElementById('ccPopSignOut');
+
+    if (hasNativeGas) {
+      if (gate) gate.hidden = true;
+      return;
+    }
+
+    if (gate) {
+      gate.hidden = !authState.isCheckingAuth && !authState.needsAuth;
+    }
+    if (checkingEl) {
+      checkingEl.hidden = !authState.isCheckingAuth;
+    }
+    if (signedOutEl) {
+      signedOutEl.hidden = authState.isCheckingAuth || !authState.needsAuth;
+    }
+    if (noticeEl) {
+      noticeEl.hidden = !authState.notice;
+      noticeEl.textContent = authState.notice || '';
+    }
+    if (signInBtn) {
+      signInBtn.disabled = !!authState.isSigningIn;
+    }
+    if (signOutBtn) {
+      signOutBtn.hidden = !authState.user;
+    }
+
+    var nameEl = document.getElementById('ccUserName');
+    var roleEl = document.getElementById('ccUserRole');
+    var avatarEl = document.getElementById('ccUserAvatar');
+    var popNameEl = document.getElementById('ccUserPopName');
+    var popEmailEl = document.getElementById('ccUserPopEmail');
+
+    if (authState.user) {
+      var dName = authState.user.displayName || authState.user.email || 'Google User';
+      var dEmail = authState.user.email || '';
+      var initials = dName.split(/\s+/).filter(Boolean).slice(0, 2).map(function (w) { return w[0].toUpperCase(); }).join('') || 'CC';
+      if (nameEl) nameEl.textContent = dName;
+      if (roleEl) roleEl.textContent = 'Google Workspace Terhubung';
+      if (avatarEl) avatarEl.textContent = initials;
+      if (popNameEl) popNameEl.textContent = dName;
+      if (popEmailEl) popEmailEl.textContent = dEmail;
+    } else {
+      if (nameEl) nameEl.textContent = 'QCC Jusantara';
+      if (roleEl) roleEl.textContent = 'Cost Controller';
+      if (avatarEl) avatarEl.textContent = 'QC';
+      if (popNameEl) popNameEl.textContent = 'Cost Control Division';
+      if (popEmailEl) popEmailEl.textContent = 'Belum terhubung ke Google';
+    }
+  }
+
+  function ensureFirebaseAuthCtx() {
+    if (authModulePromise) return authModulePromise;
+    authModulePromise = fetch('/api/auth-config')
+      .then(function (r) { return r.json(); })
+      .then(function (cfgRes) {
+        if (!cfgRes || !cfgRes.ok || !cfgRes.firebaseConfig) {
+          throw new Error((cfgRes && cfgRes.error) || 'Konfigurasi Google OAuth tidak tersedia.');
+        }
+        return Promise.all([
+          import('https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js'),
+          import('https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js')
+        ]).then(function (mods) {
+          var appMod = mods[0];
+          var authMod = mods[1];
+          var app = appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(cfgRes.firebaseConfig);
+          var auth = authMod.getAuth(app);
+          var provider = new authMod.GoogleAuthProvider();
+          (cfgRes.scopes || []).forEach(function (sc) { provider.addScope(sc); });
+          provider.setCustomParameters({ prompt: 'consent', access_type: 'online' });
+          authApiCtx = { auth: auth, authMod: authMod, provider: provider };
+          return authApiCtx;
+        });
+      });
+    return authModulePromise;
+  }
+
+  function handleAuthorizedSession() {
+    var pending = window.__CC_PENDING_ROUTE__;
+    if (pending && TOOL_MAP[pending]) {
+      window.__CC_PENDING_ROUTE__ = null;
+      navigateTo(pending);
+    } else if (activeRoute && TOOL_MAP[activeRoute]) {
+      mountTool(activeRoute);
+    }
+  }
+
+  function initWorkspaceAuth() {
+    if (hasNativeGas) {
+      authState.isCheckingAuth = false;
+      authState.needsAuth = false;
+      updateAuthUI();
+      return;
+    }
+    updateAuthUI();
+    ensureFirebaseAuthCtx()
+      .then(function (ctx) {
+        ctx.authMod.onAuthStateChanged(ctx.auth, function (user) {
+          if (user && cachedAccessToken) {
+            authState.user = user;
+            authState.needsAuth = false;
+            authState.isCheckingAuth = false;
+            authState.notice = '';
+            updateAuthUI();
+            handleAuthorizedSession();
+          } else if (!authState.isSigningIn) {
+            authState.user = user || null;
+            cachedAccessToken = null;
+            authState.needsAuth = true;
+            authState.isCheckingAuth = false;
+            updateAuthUI();
+          }
+        });
+      })
+      .catch(function (err) {
+        authState.isCheckingAuth = false;
+        authState.needsAuth = true;
+        authState.notice = err && err.message ? err.message : 'Gagal menyiapkan layanan autentikasi Google.';
+        updateAuthUI();
+      });
+  }
+
+  function signInWithGoogleWorkspace() {
+    if (authState.isSigningIn) return;
+    authState.isSigningIn = true;
+    authState.notice = '';
+    updateAuthUI();
+    ensureFirebaseAuthCtx()
+      .then(function (ctx) {
+        return ctx.authMod.signInWithPopup(ctx.auth, ctx.provider).then(function (result) {
+          var credential = ctx.authMod.GoogleAuthProvider.credentialFromResult(result);
+          if (!credential || !credential.accessToken) {
+            throw new Error('Token akses Google Drive & Sheets tidak diterima. Silakan coba lagi.');
+          }
+          cachedAccessToken = credential.accessToken;
+          authState.user = result.user;
+          authState.needsAuth = false;
+          authState.isCheckingAuth = false;
+          authState.notice = '';
+          updateAuthUI();
+          handleAuthorizedSession();
+        });
+      })
+      .catch(function (err) {
+        cachedAccessToken = null;
+        authState.needsAuth = true;
+        authState.notice = (err && err.code === 'auth/popup-closed-by-user')
+          ? 'Login dibatalkan. Silakan klik tombol Sign in with Google untuk melanjutkan.'
+          : ((err && err.message) || 'Login Google gagal. Pastikan pop-up browser diizinkan.');
+        updateAuthUI();
+      })
+      .finally(function () {
+        authState.isSigningIn = false;
+        updateAuthUI();
+      });
+  }
+
+  function signOutWorkspace() {
+    cachedAccessToken = null;
+    authState.user = null;
+    authState.needsAuth = true;
+    authState.notice = '';
+    updateAuthUI();
+    if (authApiCtx) {
+      authApiCtx.auth.signOut().catch(function () {});
+    }
+  }
+
   // Dual-Mode GAS RPC Bridge
   function createToolGoogleProxy(toolId) {
-    var hasNativeGas = typeof window.google !== 'undefined' && window.google && window.google.script && window.google.script.run;
-
     function createRunner(successCb, failureCb, userObj) {
       return new Proxy({}, {
         get: function (_obj, prop) {
+          if (prop === 'then' || typeof prop === 'symbol') return undefined;
           if (prop === 'withSuccessHandler') return function (fn) { return createRunner(fn, failureCb, userObj); };
           if (prop === 'withFailureHandler') return function (fn) { return createRunner(successCb, fn, userObj); };
           if (prop === 'withUserObject') return function (u) { return createRunner(successCb, failureCb, u); };
           return function () {
+            var fnName = String(prop);
             var args = Array.prototype.slice.call(arguments);
-            logActivity(toolId, 'Menjalankan ' + String(prop));
+            logActivity(toolId, 'Menjalankan ' + fnName);
 
             if (hasNativeGas) {
               var runner = window.google.script.run;
@@ -239,25 +486,60 @@
               return runner[prop].apply(runner, args);
             }
 
-            fetch('/api/rpc/' + encodeURIComponent(String(prop)), {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ args: args })
-            })
-              .then(function (resp) { return resp.json(); })
-              .then(function (payload) {
-                if (payload && payload.ok) {
-                  if (typeof successCb === 'function') successCb(payload.result, userObj);
-                } else {
-                  var msg = (payload && payload.error) || 'Permintaan server gagal.';
-                  if (typeof failureCb === 'function') failureCb(new Error(msg), userObj);
-                  else showToast(msg);
-                }
+            if (!cachedAccessToken) {
+              authState.needsAuth = true;
+              authState.notice = 'Sesi Google Drive & Sheets berakhir. Silakan Sign in with Google kembali.';
+              updateAuthUI();
+              var authErr = new Error(authState.notice);
+              if (typeof failureCb === 'function') failureCb(authErr, userObj);
+              return;
+            }
+
+            requestMutationConfirmation(fnName, args).then(function (confirmed) {
+              if (!confirmed) {
+                var cancelErr = new Error('Operasi dibatalkan oleh pengguna.');
+                if (typeof failureCb === 'function') failureCb(cancelErr, userObj);
+                return;
+              }
+
+              fetch('/api/rpc/' + encodeURIComponent(fnName), {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Authorization': 'Bearer ' + cachedAccessToken
+                },
+                body: JSON.stringify({ args: args })
               })
-              .catch(function (err) {
-                if (typeof failureCb === 'function') failureCb(err, userObj);
-                else showToast(err && err.message ? err.message : String(err));
-              });
+                .then(function (resp) {
+                  return resp.json().then(function (payload) {
+                    return { status: resp.status, payload: payload };
+                  });
+                })
+                .then(function (resObj) {
+                  var payload = resObj.payload;
+                  if (resObj.status === 401 || (payload && payload.unauthorized)) {
+                    cachedAccessToken = null;
+                    authState.needsAuth = true;
+                    authState.notice = (payload && payload.error) || 'Token Google kedaluwarsa. Silakan Sign in with Google ulang.';
+                    updateAuthUI();
+                    var unauthErr = new Error(authState.notice);
+                    if (typeof failureCb === 'function') failureCb(unauthErr, userObj);
+                    else showToast(authState.notice);
+                    return;
+                  }
+                  if (payload && payload.ok) {
+                    if (typeof successCb === 'function') successCb(payload.result, userObj);
+                  } else {
+                    var msg = (payload && payload.error) || 'Permintaan server gagal.';
+                    if (typeof failureCb === 'function') failureCb(new Error(msg), userObj);
+                    else showToast(msg);
+                  }
+                })
+                .catch(function (err) {
+                  if (typeof failureCb === 'function') failureCb(err, userObj);
+                  else showToast(err && err.message ? err.message : String(err));
+                });
+            });
           };
         }
       });
@@ -283,6 +565,10 @@
   }
 
   function mountTool(toolId) {
+    if (!hasNativeGas && authState.needsAuth) {
+      window.__CC_PENDING_ROUTE__ = toolId;
+      return;
+    }
     if (mountedTools[toolId]) return;
     var host = document.getElementById('ccHost-' + toolId);
     var tpl = document.getElementById('tpl-tool-' + toolId);
@@ -307,7 +593,7 @@
     var toolRoot = shadow.querySelector('.cc-tool-root') || shadow;
 
     var fnNames = new Set();
-    var fnRe = /(?:^|\n)\s*function\s+([A-Za-z_$][\w$]*)\s*\(/g;
+    var fnRe = /(?:^|\n)\s*(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g;
     var fm;
     while ((fm = fnRe.exec(rawCode)) !== null) fnNames.add(fm[1]);
     var tplHtml = tpl.innerHTML || '';
@@ -325,9 +611,10 @@
     var loadCallbacks = [];
     var domReadyCallbacks = [];
     var onloadSetterVal = null;
+    var scopedWindow = null;
 
-    var scopedDocument = new Proxy(document, {
-      get: function (target, prop) {
+    var scopedDocument = new Proxy({}, {
+      get: function (_target, prop) {
         if (prop === 'getElementById') return function (id) { return shadow.getElementById(id); };
         if (prop === 'querySelector') {
           return function (sel) {
@@ -342,12 +629,14 @@
           };
         }
         if (prop === 'body' || prop === 'documentElement') return toolRoot;
+        if (prop === 'head') return document.head;
+        if (prop === 'defaultView') return scopedWindow;
         if (prop === 'activeElement') return shadow.activeElement;
         if (prop === 'addEventListener') {
           return function (type, listener, opts) {
             if (type === 'DOMContentLoaded') { domReadyCallbacks.push(listener); return; }
             if (type === 'keydown' || type === 'keyup' || type === 'paste') {
-              target.addEventListener(type, function (ev) {
+              document.addEventListener(type, function (ev) {
                 if (activeRoute !== toolId) return;
                 listener.call(scopedDocument, ev);
               }, opts);
@@ -359,8 +648,15 @@
         if (prop === 'removeEventListener') {
           return function (type, listener, opts) { shadow.removeEventListener(type, listener, opts); };
         }
-        var val = target[prop];
-        return typeof val === 'function' ? val.bind(target) : val;
+        var val = document[prop];
+        return typeof val === 'function' ? val.bind(document) : val;
+      },
+      set: function (_target, prop, value) {
+        document[prop] = value;
+        return true;
+      },
+      has: function (_target, prop) {
+        return prop in document;
       }
     });
 
@@ -393,17 +689,20 @@
       configurable: true
     });
 
-    var scopedWindow = new Proxy(window, {
-      get: function (target, prop) {
+    scopedWindow = new Proxy({}, {
+      get: function (_target, prop) {
+        if (prop === 'window' || prop === 'self' || prop === 'globalThis') return scopedWindow;
         if (prop in windowOverrides) return windowOverrides[prop];
         if (prop in scopeExports) return scopeExports[prop];
-        var val = target[prop];
-        return typeof val === 'function' ? val.bind(target) : val;
+        var val = window[prop];
+        return typeof val === 'function' ? val.bind(window) : val;
       },
       set: function (_target, prop, value) {
         windowOverrides[prop] = value;
-        if (prop === 'onload' && typeof value === 'function') loadCallbacks.push(value);
         return true;
+      },
+      has: function (_target, prop) {
+        return prop === 'window' || prop === 'self' || prop === 'globalThis' || (prop in windowOverrides) || (prop in scopeExports) || (prop in window);
       }
     });
 
@@ -411,8 +710,8 @@
     var inlineEvents = ['click', 'change', 'input', 'keydown', 'keyup', 'submit', 'focus', 'blur', 'mousedown'];
 
     function compileInlineHandler(codeStr) {
-      var fn = new Function('event', '__ccScope', 'with (__ccScope) { ' + codeStr + ' }');
-      return function (ev) { return fn.call(this, ev, scopeExports); };
+      var fn = new Function('event', '__ccScope', 'window', 'document', 'google', 'alert', 'confirm', 'open', 'with (__ccScope) { ' + codeStr + ' }');
+      return function (ev) { return fn.call(this, ev, scopeExports, scopedWindow, scopedDocument, toolGoogle, scopedAlert, scopedConfirm, scopedOpen); };
     }
 
     function bindElementInlineAttrs(el) {
@@ -1137,6 +1436,17 @@
       userPop.hidden = true;
       navigateTo('about');
     });
+    var signOutBtn = document.getElementById('ccPopSignOut');
+    if (signOutBtn) {
+      signOutBtn.addEventListener('click', function () {
+        userPop.hidden = true;
+        signOutWorkspace();
+      });
+    }
+    var googleSignInBtn = document.getElementById('ccGoogleSignInBtn');
+    if (googleSignInBtn) {
+      googleSignInBtn.addEventListener('click', signInWithGoogleWorkspace);
+    }
 
     document.addEventListener('click', function (e) {
       if (!e.target.closest('.cc-header-popover-wrap')) {
@@ -1190,6 +1500,8 @@
         document.getElementById('ccActionModal').classList.remove('open');
       }
     });
+
+    initWorkspaceAuth();
 
     var initial = window.__CC_INITIAL_TOOL__ || 'dashboard';
     var adminRoutes = ['tools', 'analysis', 'reports', 'finding', 'favorites', 'history', 'settings', 'about'];

@@ -51,6 +51,72 @@
     </div>
   </div>
 
+  <!-- Mutating Google Workspace Operation Confirmation Modal -->
+  <div class="cc-modal-backdrop" id="ccConfirmModal" aria-hidden="true">
+    <div class="cc-modal" role="dialog" aria-modal="true" aria-labelledby="ccConfirmTitle">
+      <div class="cc-modal-head">
+        <strong id="ccConfirmTitle">Konfirmasi Perubahan Data Workspace</strong>
+        <button type="button" class="cc-icon-btn" id="ccConfirmCloseBtn">Tutup</button>
+      </div>
+      <div class="cc-confirm-body">
+        <p id="ccConfirmMessage" class="cc-confirm-msg"></p>
+        <div class="cc-confirm-actions">
+          <button type="button" class="cc-icon-btn" id="ccConfirmCancelBtn">Batal</button>
+          <button type="button" class="cc-primary-btn" id="ccConfirmProceedBtn">Konfirmasi &amp; Jalankan</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Google Workspace Auth Gate (Active in Web Mode Only; Bypassed in Native GAS) -->
+  <div class="cc-auth-gate" id="ccAuthGate" hidden>
+    <div class="cc-auth-card">
+      <div class="cc-auth-brand">
+        <div class="cc-brand-logo" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20v-4"/></svg>
+        </div>
+        <div>
+          <div class="cc-brand-title">Cost Control Dashboard</div>
+          <div class="cc-brand-sub">PT Jus Antara · Cost Control Division</div>
+        </div>
+      </div>
+
+      <div id="ccAuthCheckingState" class="cc-auth-checking">
+        <div class="cc-auth-spinner" aria-hidden="true"></div>
+        <div class="cc-auth-checking-title">Memeriksa sesi Google Workspace...</div>
+        <div class="cc-auth-checking-sub">Menyiapkan koneksi aman ke Google Drive &amp; Google Sheets</div>
+      </div>
+
+      <div id="ccAuthSignedOutState" class="cc-auth-signedout" hidden>
+        <h2 class="cc-auth-heading">Hubungkan Google Drive &amp; Google Sheets</h2>
+        <p class="cc-auth-desc">
+          Masuk dengan akun Google Anda untuk membaca folder Data Analysis, daftar 66 store, file Finding bulanan, Petty Cash, Raw Material, dan Retur Buah secara langsung.
+        </p>
+        <div class="cc-auth-scopes">
+          <span class="cc-scope-tag">Google Drive</span>
+          <span class="cc-scope-tag">Google Sheets</span>
+        </div>
+        <div id="ccAuthNotice" class="cc-auth-notice" hidden></div>
+        <button type="button" class="gsi-material-button" id="ccGoogleSignInBtn">
+          <div class="gsi-material-button-state"></div>
+          <div class="gsi-material-button-content-wrapper">
+            <div class="gsi-material-button-icon">
+              <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" xmlns:xlink="http://www.w3.org/1999/xlink" style="display: block;">
+                <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"></path>
+                <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"></path>
+                <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"></path>
+                <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"></path>
+                <path fill="none" d="M0 0h48v48H0z"></path>
+              </svg>
+            </div>
+            <span class="gsi-material-button-contents">Sign in with Google</span>
+            <span style="display: none;">Sign in with Google</span>
+          </div>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <div class="cc-toast-stack" id="ccToastStack" aria-live="polite"></div>
 
   <script>
