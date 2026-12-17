@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link href="https://fonts.googleapis.com/css2?family=VT323&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --ink: #0a1633;
+      --text: #1b2a4a;
+      --muted: #5b6b8c;
+      --line: #dce4f2;
+      --line-strong: #bfcce5;
+      --bg: #eef2f9;
+      --card: #ffffff;
+      --navy: #07122e;
+      --brand: #1d4ed8;
+      --brand-soft: #eaf1ff;
+      --accent: #2563eb;
+      --signal: #38d6ff;
+      --danger: #d92d20;
+      --radius: 10px;
+      --sans: 'IBM Plex Sans', 'Segoe UI', Roboto, Arial, sans-serif;
+      --mono: 'IBM Plex Mono', Consolas, 'Courier New', monospace;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: var(--sans); background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
+    button, select, input, textarea { font-family: inherit; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    /* ---------- Hero: layar komputer ---------- */
+    .hero {
+      color: #fff; padding: 32px 20px 84px; background-color: var(--navy);
+      background-image:
+        linear-gradient(rgba(96, 165, 250, .09) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(96, 165, 250, .09) 1px, transparent 1px),
+        radial-gradient(ellipse 70% 120% at 85% 0%, rgba(37, 99, 235, .55), transparent 70%);
+      background-size: 32px 32px, 32px 32px, 100% 100%;
+    }
+    .hero-inner { max-width: 1140px; margin: 0 auto; }
+    .hero h1 { margin: 0 0 18px; font-size: 30px; line-height: 1.15; font-weight: 600; letter-spacing: -.02em; }
+    .cmdline {
+      display: flex; align-items: flex-start; gap: 10px; max-width: 860px;
+      padding: 11px 14px; border-radius: 8px; border: 1px solid rgba(56, 214, 255, .28);
+      background: rgba(3, 9, 26, .72); font: 400 12.5px/1.6 var(--mono); color: #cfe0ff; word-break: break-word;
+    }
+    .cmdline .prompt { color: var(--signal); font-weight: 600; flex: none; }
+    .cmdline .cursor { display: inline-block; width: 7px; height: 14px; margin-left: 4px; vertical-align: -2px; background: var(--signal); animation: blink 1.1s steps(1) infinite; }
+    @keyframes blink { 50% { opacity: 0; } }
+
+    .wrap { max-width: 1180px; margin: -52px auto 40px; padding: 0 20px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 14px 32px -22px rgba(7, 18, 46, .45); padding: 22px; margin-bottom: 18px; }
+
+    /* ---------- Control panel ---------- */
+    .control-panel { display: grid; grid-template-columns: 1.15fr 1.45fr .9fr; padding: 0; overflow: hidden; }
+    .control-group { padding: 22px; min-width: 0; }
+    .control-group + .control-group { border-left: 1px solid var(--line); }
+    .control-group.run { background: #f7f9fe; display: flex; flex-direction: column; }
+    .step-head { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; font-size: 14px; font-weight: 600; color: var(--ink); }
+    .step-no { width: 22px; height: 22px; border-radius: 5px; background: var(--navy); color: var(--signal); font: 600 12px var(--mono); display: inline-flex; align-items: center; justify-content: center; }
+    .field-label { font-size: 12px; font-weight: 500; color: var(--muted); margin: 0 0 5px; display: block; }
+    .row { display: flex; gap: 8px; }
+    select, input[type="number"], input[type="text"] {
+      width: 100%; padding: 9px 11px; border: 1px solid var(--line-strong); border-radius: 7px;
+      font-size: 13px; background: #fff; color: var(--ink); transition: border-color .15s, box-shadow .15s;
+    }
+    input[type="number"] { font-family: var(--mono); }
+    select:focus, input:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(37, 99, 235, .16); }
+    .gap-top { margin-top: 12px; }
+
+    .week-presets { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 12px; }
+    .preset-btn { background: #fff; border: 1px solid var(--line-strong); color: var(--ink); padding: 8px 2px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer; line-height: 1.35; transition: background .15s, border-color .15s; }
+    .preset-btn small { display: block; font: 400 10px var(--mono); color: var(--muted); }
+    .preset-btn:hover { border-color: var(--accent); background: var(--brand-soft); }
+    .preset-btn.active { background: var(--navy); color: #fff; border-color: var(--navy); box-shadow: inset 0 -3px 0 var(--signal); }
+    .preset-btn.active small { color: var(--signal); }
+    .date-range-inputs { display: flex; align-items: center; gap: 8px; }
+    .date-range-inputs span { font-size: 12px; color: var(--muted); font-weight: 500; }
+
+    .action-buttons { display: flex; flex-direction: column; gap: 10px; margin-top: auto; }
+    .btn-primary, .btn-secondary { border: 1px solid transparent; padding: 12px 14px; border-radius: 7px; font-weight: 600; font-size: 13px; cursor: pointer; transition: background .15s, box-shadow .15s; }
+    .btn-primary { background: var(--brand); color: #fff; box-shadow: 0 8px 18px -8px rgba(29, 78, 216, .8); }
+    .btn-primary:hover { background: #1e40af; }
+    .btn-secondary { background: #fff; color: var(--brand); border-color: var(--line-strong); }
+    .btn-secondary:hover { background: var(--brand-soft); border-color: var(--accent); }
+    .btn-primary:disabled, .btn-secondary:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; }
+
+    /* ---------- Status: log sistem ---------- */
+    .status-bar { display: none; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 16px; border-radius: 8px; font-size: 13px; line-height: 1.55; margin-bottom: 18px; border: 1px solid; border-left-width: 4px; }
+    .status-bar b { font-weight: 600; }
+    .status-info { background: #eff6ff; border-color: #93c5fd; color: #1e40af; }
+    .status-error { background: #fef3f2; border-color: #f6a8a1; color: #912018; }
+    .status-success { background: #fff; border-color: #6ccfae; color: #075e46; }
+    .status-info::before { content: ""; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #93c5fd; border-top-color: #1d4ed8; animation: spin .8s linear infinite; flex: none; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .progress { flex-basis: 100%; height: 6px; background: #dbeafe; border-radius: 99px; overflow: hidden; }
+    .progress span { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+
+    /* ---------- Statement: jendela editor ---------- */
+    .statement-section { display: none; }
+    .statement-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--navy); margin: -22px -22px 0; padding: 12px 18px; border-radius: 9px 9px 0 0; }
+    .statement-header h3 { margin: 0; font: 500 13px var(--mono); color: #e3edff; }
+    .toolbar-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+    .btn-tool { padding: 7px 12px; font-size: 12px; font-weight: 600; border-radius: 6px; border: 1px solid var(--line-strong); background: #fff; color: var(--text); cursor: pointer; transition: background .15s, border-color .15s; }
+    .btn-tool:hover { background: var(--brand-soft); border-color: var(--accent); }
+    .btn-tool:disabled { opacity: .55; cursor: not-allowed; }
+    .statement-header .btn-tool { background: transparent; border-color: rgba(191, 212, 255, .35); color: #e3edff; }
+    .statement-header .btn-tool:hover { background: rgba(56, 214, 255, .14); border-color: var(--signal); }
+    .statement-header .btn-pdf { background: var(--brand); border-color: var(--brand); color: #fff; }
+    textarea#statementBox { display: block; width: calc(100% + 44px); margin: 0 -22px; height: 400px; padding: 18px 22px; font: 400 12.8px/1.65 var(--mono); border: 0; border-bottom: 1px solid var(--line); background: #fbfcff; color: var(--ink); resize: vertical; }
+
+    /* Filter */
+    .filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
+    .filter-title { font-size: 13px; font-weight: 600; color: var(--ink); margin-right: 4px; }
+    .chip { display: inline-flex; align-items: center; gap: 6px; background: #fff; border: 1px solid var(--line-strong); border-radius: 6px; padding: 6px 11px; font-size: 12px; font-weight: 500; color: var(--muted); cursor: pointer; user-select: none; }
+    .chip input { margin: 0; accent-color: var(--brand); }
+    .chip:hover { border-color: var(--accent); }
+    .chip:has(input:checked) { background: var(--brand-soft); border-color: #8fb0f5; color: var(--brand); }
+    .spacer { flex: 1; }
+    .filter-note { font-size: 12px; color: var(--muted); margin-top: 10px; line-height: 1.5; }
+
+    /* ---------- Evidence ---------- */
+    .section-title { margin: 0 0 14px; font-size: 15px; font-weight: 600; color: var(--ink); }
+    .section-title small { font-weight: 400; color: var(--muted); font-size: 12px; margin-left: 8px; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+    .tab-btn { padding: 9px 12px; border: none; border-bottom: 2px solid transparent; margin-bottom: -1px; background: transparent; font-size: 12.5px; font-weight: 500; cursor: pointer; color: var(--muted); }
+    .tab-btn:hover { color: var(--ink); background: var(--brand-soft); }
+    .tab-btn.active { color: var(--brand); border-bottom-color: var(--brand); font-weight: 600; }
+    .badge { display: inline-block; background: #e4eaf6; color: var(--ink); padding: 1px 6px; border-radius: 4px; font: 600 11px var(--mono); margin-left: 5px; }
+    .tab-btn.active .badge { background: var(--navy); color: var(--signal); }
+    .tab-pane { display: none; border: 1px solid var(--line); border-radius: 8px; overflow: auto; max-height: 480px; }
+    .tab-pane.active { display: block; }
+    table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { position: sticky; top: 0; background: #f2f5fc; font-weight: 600; color: var(--ink); font-size: 12px; z-index: 1; border-bottom: 1px solid var(--line-strong); }
+    tbody tr:hover td { background: var(--brand-soft); }
+    tbody tr:last-child td { border-bottom: none; }
+    tfoot td { border-top: 2px solid #f6a8a1; border-bottom: none; }
+    .text-danger { color: var(--danger); font-weight: 600; }
+    .empty-row { text-align: center; color: var(--muted); padding: 28px !important; background: #fff !important; }
+
+    /* ---------- Loading: gelas jus buah penuh ---------- */
+    .juice-overlay {
+      position: fixed; inset: 0; z-index: 9999; display: none; align-items: center; justify-content: center;
+      background: rgba(15, 23, 42, .55); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+    }
+    .juice-overlay.show { display: flex; animation: jFade .25s ease; }
+    @keyframes jFade { from { opacity: 0; } to { opacity: 1; } }
+    .juice-card {
+      background: #fff; border-radius: 22px; padding: 22px 30px 24px; width: min(340px, 90vw); text-align: center;
+      box-shadow: 0 24px 60px rgba(15, 23, 42, .35);
+    }
+    .juice-card svg { width: 190px; height: 247px; overflow: visible; }
+    .juice-title { margin: 4px 0 2px; font-size: 15px; font-weight: 800; color: var(--ink); }
+    .juice-sub { margin: 0; font-size: 12.5px; color: var(--muted); min-height: 18px; }
+    .juice-pct { margin-top: 8px; font-size: 22px; font-weight: 800; color: #ea580c; letter-spacing: -.01em; }
+    #jLiquid { transition: transform .7s cubic-bezier(.4, 0, .2, 1); }
+    .j-wave1 { animation: jWave 2.6s linear infinite; }
+    .j-wave2 { animation: jWave 3.8s linear infinite reverse; }
+    @keyframes jWave { from { transform: translateX(0); } to { transform: translateX(-100px); } }
+    .j-bubble { fill: rgba(255, 255, 255, .55); animation: jBubble 2.4s ease-in infinite; }
+    .j-bubble.b2 { animation-duration: 3.1s; animation-delay: .6s; }
+    .j-bubble.b3 { animation-duration: 2.7s; animation-delay: 1.3s; }
+    .j-bubble.b4 { animation-duration: 3.5s; animation-delay: 1.9s; }
+    @keyframes jBubble { 0% { transform: translateY(0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateY(-120px); opacity: 0; } }
+    .j-fruit { animation: jBob 2.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+    .j-fruit.f2 { animation-duration: 2.9s; animation-delay: .5s; }
+    .j-fruit.f3 { animation-duration: 2.5s; animation-delay: 1s; }
+    @keyframes jBob { 0%, 100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-6px) rotate(14deg); } }
+    .j-straw { animation: jStraw 3s ease-in-out infinite; transform-origin: 128px 40px; }
+    @keyframes jStraw { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(3deg); } }
+    .juice-overlay.full .juice-pct { color: #059669; }
+    .juice-overlay.full .j-glass-glow { opacity: 1; }
+    .j-glass-glow { opacity: 0; transition: opacity .4s; }
+    @media (prefers-reduced-motion: reduce) {
+      .j-wave1, .j-wave2, .j-bubble, .j-fruit, .j-straw { animation: none; }
+      #jLiquid { transition: none; }
+    }
+
+    @media (max-width: 900px) {
+      .control-panel { grid-template-columns: 1fr; }
+      .control-group + .control-group { border-left: none; border-top: 1px solid var(--line); }
+      .hero h1 { font-size: 24px; }
+    }
+    @media (prefers-reduced-motion: reduce) { .cmdline .cursor { animation: none; } }
+
+    /* ========== Tema: komputer retro minimalis ========== */
+    :root {
+      --ink: #14213d; --text: #1f2b47; --muted: #566181;
+      --line: #c9d1e6; --line-strong: #14213d;
+      --bg: #dfe5f2; --card: #fdfdff;
+      --navy: #2741a8; --brand: #2741a8; --accent: #2741a8; --brand-soft: #e6ebfb;
+      --signal: #ffd25a; --radius: 3px;
+      --pixel: 'VT323', 'Courier New', monospace;
+      --shadow: 4px 4px 0 rgba(20, 33, 61, .85);
+    }
+    body { background-color: var(--bg); background-image: radial-gradient(rgba(39, 65, 168, .16) 1px, transparent 1px); background-size: 6px 6px; }
+
+    .hero { background: var(--navy); border-bottom: 3px solid var(--ink); padding-top: 26px; }
+    .hero h1 { font: 400 42px/1 var(--pixel); letter-spacing: .02em; text-shadow: 3px 3px 0 var(--ink); }
+    .cmdline { background: var(--ink); border: 2px solid #aebcf0; border-radius: 3px; color: #e8edff; }
+    .cmdline .prompt, .cmdline .cursor { color: var(--signal); }
+    .cmdline .cursor { background: var(--signal); }
+
+    .card { border: 2px solid var(--ink); border-radius: var(--radius); box-shadow: var(--shadow); }
+
+    /* judul tiap langkah dibuat seperti bilah jendela */
+    .control-group .step-head, .section-title, .statement-header {
+      background: repeating-linear-gradient(180deg, transparent 0 3px, rgba(39, 65, 168, .22) 3px 4px), var(--brand-soft);
+      border-bottom: 2px solid var(--ink);
+    }
+    .control-group + .control-group { border-left: 2px solid var(--ink); }
+    .control-group.run { background: var(--card); }
+    .control-group .step-head { margin: -22px -22px 18px; padding: 9px 14px; font: 400 21px/1 var(--pixel); color: var(--ink); letter-spacing: .02em; }
+    .step-no { border-radius: 2px; background: var(--ink); color: var(--signal); font: 400 18px/1 var(--pixel); }
+
+    select, input[type="number"], input[type="text"] { border: 1.5px solid var(--ink); border-radius: 2px; box-shadow: inset 2px 2px 0 #dbe1f2; }
+    .preset-btn { border: 1.5px solid var(--ink); border-radius: 2px; box-shadow: 2px 2px 0 var(--ink); }
+    .preset-btn.active { background: var(--navy); border-color: var(--ink); color: #fff; box-shadow: inset 2px 2px 0 var(--ink); transform: translate(2px, 2px); }
+    .preset-btn.active small { color: var(--signal); }
+
+    .btn-primary, .btn-secondary, .btn-tool, .statement-header .btn-tool {
+      border: 1.5px solid var(--ink); border-radius: 2px; box-shadow: 3px 3px 0 var(--ink);
+      background: #fff; color: var(--ink); transform: none;
+    }
+    .btn-primary, .statement-header .btn-pdf { background: var(--navy); color: #fff; }
+    .btn-primary:hover, .statement-header .btn-pdf:hover { background: #1c318a; transform: none; box-shadow: 3px 3px 0 var(--ink); }
+    .btn-secondary:hover, .btn-tool:hover, .statement-header .btn-tool:hover { background: var(--signal); border-color: var(--ink); color: var(--ink); }
+    .btn-primary:active, .btn-secondary:active, .btn-tool:active, .statement-header .btn-tool:active { transform: translate(3px, 3px); box-shadow: none; }
+    .btn-primary:disabled, .btn-secondary:disabled, .btn-tool:disabled { box-shadow: none; }
+
+    .status-bar { border: 2px solid var(--ink); border-left-width: 10px; border-radius: 2px; box-shadow: var(--shadow); color: var(--ink); }
+    .status-info { background: #e6ebfb; border-left-color: var(--navy); }
+    .status-success { background: #e8f7ee; border-left-color: #16794c; }
+    .status-error { background: #fdeceb; border-left-color: #c0261c; }
+
+    .statement-header { margin: -22px -22px 0; padding: 10px 16px; border-radius: 0; }
+    .statement-header h3 { font: 400 21px/1.1 var(--pixel); color: var(--ink); background: var(--brand-soft); padding: 3px 8px; }
+    textarea#statementBox { background: #fff; border-bottom: 2px solid var(--ink); }
+    .chip { border: 1.5px solid var(--ink); border-radius: 2px; color: var(--ink); }
+    .chip:has(input:checked) { background: var(--brand-soft); border-color: var(--ink); color: var(--ink); }
+
+    .section-title { margin: -22px -22px 16px; padding: 10px 16px; font: 400 22px/1.1 var(--pixel); }
+    .section-title small { font: 400 12px var(--sans); background: var(--brand-soft); padding: 2px 6px; }
+    .tabs { gap: 4px; border-bottom: 2px solid var(--ink); margin-bottom: 14px; }
+    .tab-btn { border: 1.5px solid var(--ink); border-bottom: 0; border-radius: 4px 4px 0 0; margin: 0; background: #e9edf8; color: var(--ink); }
+    .tab-btn.active { background: var(--navy); color: #fff; border-bottom: 0; }
+    .tab-btn.active .badge { background: var(--signal); color: var(--ink); }
+    .badge { border-radius: 2px; }
+    .tab-pane { border: 1.5px solid var(--ink); border-radius: 2px; }
+    th { background: var(--brand-soft); border-bottom: 1.5px solid var(--ink); }
+    .juice-card { border: 2px solid var(--ink); border-radius: 4px; box-shadow: 8px 8px 0 var(--ink); }
+
+    @media (max-width: 900px) {
+      .control-group + .control-group { border-left: 0; border-top: 2px solid var(--ink); }
+      .hero h1 { font-size: 34px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="hero-inner">
+      <h1>Statement Cost Control Generator</h1>
+      <div class="cmdline">
+        <span class="prompt">cost-control&gt;</span>
+        <span><span id="cmdText">analyze</span><span class="cursor" aria-hidden="true"></span></span>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="card control-panel">
+      <!-- 1. Store & bulan -->
+      <div class="control-group">
+        <div class="step-head"><span class="step-no">1</span>Tahun, Bulan &amp; Store</div>
+        <div class="row">
+          <div style="width:38%;">
+            <label class="field-label" for="yearSelect">Tahun</label>
+            <select id="yearSelect" onchange="loadMonths()"></select>
+          </div>
+          <div style="flex:1;">
+            <label class="field-label" for="monthSelect">Bulan</label>
+            <select id="monthSelect" onchange="loadStores()"></select>
+          </div>
+        </div>
+        <label class="field-label gap-top" for="storeSelect">Store <span style="font-weight:500;">(otomatis dari nama file Data Analysis bulan terpilih)</span></label>
+        <select id="storeSelect">
+          <option value="">Pilih tahun &amp; bulan dulu...</option>
+        </select>
+      </div>
+
+      <!-- 2. Periode -->
+      <div class="control-group">
+        <div class="step-head"><span class="step-no">2</span>Periode</div>
+        <div class="week-presets">
+          <button type="button" class="preset-btn active" onclick="setWeekPreset(1, 7, 'Week 1', this)">Week 1<small>Tgl 1-7</small></button>
+          <button type="button" class="preset-btn" onclick="setWeekPreset(8, 14, 'Week 2', this)">Week 2<small>Tgl 8-14</small></button>
+          <button type="button" class="preset-btn" onclick="setWeekPreset(15, 21, 'Week 3', this)">Week 3<small>Tgl 15-21</small></button>
+          <button type="button" class="preset-btn" onclick="setWeekPreset(22, 31, 'Week 4', this)">Week 4<small>Tgl 22-31</small></button>
+          <button type="button" class="preset-btn" onclick="setWeekPreset(1, 31, 'Bulan', this)">Bulan<small>Tgl 1-31</small></button>
+        </div>
+        <label class="field-label">Atau atur rentang tanggal sendiri</label>
+        <div class="date-range-inputs">
+          <span>Tgl</span>
+          <input type="number" id="startDate" min="1" max="31" value="1" onchange="onManualDateChange()">
+          <span>s/d</span>
+          <input type="number" id="endDate" min="1" max="31" value="7" onchange="onManualDateChange()">
+        </div>
+      </div>
+
+      <!-- 3. Jalankan -->
+      <div class="control-group run">
+        <div class="step-head"><span class="step-no">3</span>Jalankan</div>
+        <div class="action-buttons">
+          <button type="button" id="btnSingle" class="btn-primary" onclick="runSingleStore()">Generate Statement (1 Store)</button>
+          <button type="button" id="btnBatch" class="btn-secondary" onclick="runAllStores()">Generate Semua Store (Batch)</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="statusBar" class="status-bar"></div>
+
+    <!-- Statement -->
+    <section id="statementSection" class="card statement-section">
+      <div class="statement-header">
+        <h3 id="statementTitle">Draft Statement Cost Control</h3>
+        <div class="toolbar-btns">
+          <button type="button" class="btn-tool" onclick="copyStatement()">Copy</button>
+          <button type="button" class="btn-tool" onclick="downloadTxt()">.TXT</button>
+          <button type="button" class="btn-tool btn-word" onclick="exportWord()">Export Word</button>
+          <button type="button" id="btnPdf" class="btn-tool btn-pdf" onclick="exportPdfFile()">Export PDF</button>
+        </div>
+      </div>
+      <textarea id="statementBox" placeholder="Hasil statement akan muncul di sini dan dapat langsung diedit..."></textarea>
+
+      <div class="filter-bar">
+        <span class="filter-title">Tampilkan di statement</span>
+        <label class="chip"><input type="checkbox" class="flt" value="inTito" checked onchange="onFilterChange(this)"> In, TITO</label>
+        <label class="chip"><input type="checkbox" class="flt" value="waste" checked onchange="onFilterChange(this)"> Waste</label>
+        <label class="chip"><input type="checkbox" class="flt" value="process" checked onchange="onFilterChange(this)"> Process</label>
+        <label class="chip"><input type="checkbox" class="flt" value="varpen" checked onchange="onFilterChange(this)"> <span id="varpenLabel">Variance + Penyusutan</span></label>
+        <label class="chip"><input type="checkbox" class="flt" value="kitchen" checked onchange="onFilterChange(this)"> Kitchen SO</label>
+        <label class="chip"><input type="checkbox" class="flt" value="finding" checked onchange="onFilterChange(this)"> Finding</label>
+        <span class="spacer"></span>
+        <button type="button" class="btn-tool" onclick="setFilterPreset('all')">Semua</button>
+        <button type="button" class="btn-tool" onclick="setFilterPreset('varpen')">Hanya Variance + Penyusutan</button>
+        <button type="button" class="btn-tool" onclick="setFilterPreset('variance')">Hanya Variance</button>
+        <button type="button" class="btn-tool" onclick="setFilterPreset('penyusutan')">Hanya Penyusutan</button>
+      </div>
+      <div class="filter-note">Filter menyusun ulang statement dan ikut menentukan isi export PDF/Word. Perubahan manual di kotak teks akan hilang jika filter diubah.</div>
+    </section>
+
+    <!-- Rincian data pendukung (single store) -->
+    <section id="evidenceSection" class="card" style="display:none;">
+      <h3 class="section-title">Rincian Data Pendukung<small>bukti temuan untuk statement di atas</small></h3>
+      <div class="tabs">
+        <button class="tab-btn active" data-key="inTito" onclick="openEvidenceTab('tabInTito', this)">In, TITO <span id="cntInTito" class="badge">0</span></button>
+        <button class="tab-btn" data-key="waste" onclick="openEvidenceTab('tabWaste', this)">Waste <span id="cntWaste" class="badge">0</span></button>
+        <button class="tab-btn" data-key="process" onclick="openEvidenceTab('tabProcess', this)">Process <span id="cntProcess" class="badge">0</span></button>
+        <button class="tab-btn" data-key="variance" onclick="openEvidenceTab('tabVariance', this)">Variance Usage <span id="cntVariance" class="badge">0</span></button>
+        <button class="tab-btn" data-key="penyusutan" onclick="openEvidenceTab('tabPenyusutan', this)">Penyusutan <span id="cntPenyusutan" class="badge">0</span></button>
+        <button class="tab-btn" data-key="kitchen" onclick="openEvidenceTab('tabKitchen', this)">Kitchen Supplies <span id="cntKitchen" class="badge">0</span></button>
+        <button class="tab-btn" data-key="finding" onclick="openEvidenceTab('tabRecap', this)">Finding <span id="cntRecap" class="badge">0</span></button>
+      </div>
+
+      <div id="tabInTito" class="tab-pane active">
+        <table><thead><tr><th>Tgl</th><th>Kategori</th><th>Sumber/Tujuan</th><th>Item</th><th>Qty / UOM</th><th>Status</th><th>Keterangan Temuan</th></tr></thead><tbody id="bodyInTito"></tbody></table>
+      </div>
+      <div id="tabWaste" class="tab-pane">
+        <table><thead><tr><th>Tgl</th><th>Kategori</th><th>Item</th><th>Qty / UOM</th><th>Remark</th><th>Status</th><th>Keterangan Temuan</th></tr></thead><tbody id="bodyWaste"></tbody></table>
+      </div>
+      <div id="tabProcess" class="tab-pane">
+        <table><thead><tr><th>Tgl</th><th>Kategori</th><th>Item</th><th>Process Qty</th><th>Hasil Qty</th><th>Status</th><th>Keterangan Temuan</th></tr></thead><tbody id="bodyProcess"></tbody></table>
+      </div>
+      <div id="tabVariance" class="tab-pane">
+        <table>
+          <thead>
+            <tr>
+              <th>Kategori</th><th>Item</th><th>Frekuensi Temuan</th><th>Tanggal Terjadi</th><th>Akumulasi Variance</th><th>Total Kerugian (Rp)</th>
+            </tr>
+          </thead>
+          <tbody id="bodyVariance"></tbody>
+          <tfoot id="footVariance"></tfoot>
+        </table>
+      </div>
+      <div id="tabPenyusutan" class="tab-pane">
+        <table><thead><tr><th>Item</th><th>Frekuensi Temuan</th><th>Tanggal Terjadi</th><th>Total Selisih Susut</th><th>Estimasi Nilai (Rp)</th></tr></thead><tbody id="bodyPenyusutan"></tbody><tfoot id="footPenyusutan"></tfoot></table>
+      </div>
+      <div id="tabKitchen" class="tab-pane">
+        <table><thead><tr><th>Tgl</th><th>Item</th><th>Ending Stock</th><th>Usage</th><th>Anomali</th></tr></thead><tbody id="bodyKitchen"></tbody></table>
+      </div>
+      <div id="tabRecap" class="tab-pane">
+        <table><thead><tr><th>Data Date</th><th>Due Date</th><th>Finding Sheet</th><th>Klasifikasi</th><th>Item</th><th>Status</th><th>Follow Up</th></tr></thead><tbody id="bodyRecap"></tbody></table>
+      </div>
+    </section>
+  </main>
+
+
+  <!-- Loading jus buah -->
+  <div id="juiceOverlay" class="juice-overlay" role="status" aria-live="polite" aria-label="Memproses statement">
+    <div class="juice-card">
+      <svg viewBox="0 0 200 260" aria-hidden="true">
+        <defs>
+          <clipPath id="jGlassClip"><path d="M40 40 L160 40 L146 228 Q145 240 133 240 L67 240 Q55 240 54 228 Z"/></clipPath>
+          <linearGradient id="jJuiceA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fdba3b"/><stop offset="1" stop-color="#f97316"/></linearGradient>
+          <linearGradient id="jJuiceB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fb923c"/><stop offset="1" stop-color="#ea580c"/></linearGradient>
+          <radialGradient id="jOrange" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff7ed"/><stop offset=".55" stop-color="#fdba74"/><stop offset="1" stop-color="#f97316"/></radialGradient>
+        </defs>
+        <ellipse cx="100" cy="248" rx="58" ry="7" fill="rgba(15,23,42,.12)"/>
+        <!-- sedotan -->
+        <g class="j-straw"><rect x="122" y="2" width="9" height="150" rx="4" fill="#ef4444"/><rect x="122" y="14" width="9" height="8" fill="#fff" opacity=".6"/><rect x="122" y="34" width="9" height="8" fill="#fff" opacity=".6"/><rect x="122" y="54" width="9" height="8" fill="#fff" opacity=".6"/></g>
+        <path d="M40 40 L160 40 L146 228 Q145 240 133 240 L67 240 Q55 240 54 228 Z" fill="#f8fafc" fill-opacity=".55"/>
+        <!-- isi jus -->
+        <g clip-path="url(#jGlassClip)">
+          <g id="jLiquid" style="transform: translateY(200px);">
+            <g class="j-wave2"><path d="M-40 6 Q-15 -4 10 6 T60 6 T110 6 T160 6 T210 6 T260 6 T310 6 T360 6 V300 H-40 Z" fill="url(#jJuiceB)" opacity=".75"/></g>
+            <g class="j-wave1"><path d="M-40 10 Q-15 0 10 10 T60 10 T110 10 T160 10 T210 10 T260 10 T310 10 T360 10 V300 H-40 Z" fill="url(#jJuiceA)"/></g>
+            <circle class="j-bubble" cx="76" cy="186" r="3.2"/>
+            <circle class="j-bubble b2" cx="104" cy="190" r="2.4"/>
+            <circle class="j-bubble b3" cx="126" cy="182" r="3.6"/>
+            <circle class="j-bubble b4" cx="90" cy="192" r="2"/>
+            <g class="j-fruit" transform="translate(84 70)"><circle r="13" fill="url(#jOrange)" stroke="#ea580c" stroke-width="2"/><path d="M0 -11 V11 M-11 0 H11 M-8 -8 L8 8 M8 -8 L-8 8" stroke="#fff" stroke-opacity=".7" stroke-width="1.2"/></g>
+            <g class="j-fruit f2" transform="translate(118 110)"><circle r="10" fill="url(#jOrange)" stroke="#ea580c" stroke-width="2"/><path d="M0 -8 V8 M-8 0 H8 M-6 -6 L6 6 M6 -6 L-6 6" stroke="#fff" stroke-opacity=".7" stroke-width="1"/></g>
+            <g class="j-fruit f3" transform="translate(78 140)"><path d="M0 -10 C 9 -10 11 2 0 12 C -11 2 -9 -10 0 -10Z" fill="#ef4444" stroke="#b91c1c" stroke-width="1.6"/><circle cx="-3" cy="-1" r="1" fill="#fde68a"/><circle cx="3" cy="2" r="1" fill="#fde68a"/><circle cx="0" cy="6" r="1" fill="#fde68a"/></g>
+          </g>
+        </g>
+        <!-- kaca -->
+        <path class="j-glass-glow" d="M40 40 L160 40 L146 228 Q145 240 133 240 L67 240 Q55 240 54 228 Z" fill="none" stroke="#fbbf24" stroke-width="7" opacity="0"/>
+        <path d="M40 40 L160 40 L146 228 Q145 240 133 240 L67 240 Q55 240 54 228 Z" fill="none" stroke="#94a3b8" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M52 52 L58 200" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".7"/>
+        <!-- irisan jeruk di bibir gelas -->
+        <g transform="translate(160 40) rotate(-18)"><circle r="19" fill="url(#jOrange)" stroke="#ea580c" stroke-width="2.5"/><circle r="12" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="1.2"/><path d="M0 -17 V17 M-17 0 H17 M-12 -12 L12 12 M12 -12 L-12 12" stroke="#fff" stroke-opacity=".75" stroke-width="1.3"/></g>
+      </svg>
+      <div id="juiceTitle" class="juice-title">Meracik statement...</div>
+      <p id="juiceSub" class="juice-sub">Menarik data dari Drive</p>
+      <div id="juicePct" class="juice-pct">0%</div>
+    </div>
+  </div>
+
+  <script>window.__INIT__ = <?!= initJson ?>;</script>
+  <?!= include('JavaScript'); ?>
+</body>
+</html>

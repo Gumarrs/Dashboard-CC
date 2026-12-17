@@ -1,0 +1,1697 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    :root{
+      --ink:#0b1220; --ink2:#334155; --muted:#64748b;
+      --bg:#eaf0f7; --card:#fff; --line:#dbe4ef; --line2:#c2cfdf;
+      --violet:#2563eb; --violet-s:#e0ebff;
+      --teal:#0891b2;   --teal-s:#d3f4fb;
+      --orange:#ea580c; --orange-s:#ffe9d9;
+      --pink:#7c3aed;   --pink-s:#ede7fe;
+      --green:#059669;  --green-s:#d5f6e8;
+      --amber:#b45309;  --amber-s:#fff0cc;
+      --red:#be123c;    --red-s:#ffe4ea;
+      --hl:#ea4335;     --hl-s:#fde8e6;
+      --indigo:#4f46e5; --indigo-s:#e0e7ff;
+      --head:"Space Grotesk",Inter,"Segoe UI",Arial,sans-serif;
+      --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+      --body:Inter,"Segoe UI",Roboto,Arial,sans-serif;
+    }
+    *{box-sizing:border-box}
+    [hidden]{display:none!important}
+    body{margin:0;background:var(--bg) radial-gradient(circle at 1px 1px,rgba(37,99,235,.10) 1px,transparent 0) 0 0/22px 22px;color:var(--ink);font:14px/1.5 var(--body);-webkit-font-smoothing:antialiased}
+    button,input,select{font:inherit;color:inherit}
+    :focus-visible{outline:3px solid rgba(8,145,178,.5);outline-offset:2px}
+
+    /* Header */
+    .top{position:relative;overflow:hidden;padding:28px 16px 56px;color:#fff;background:linear-gradient(120deg,#060b18 0%,#0b1d3a 52%,#0e3a5f 100%)}
+    .top:before,.top:after{content:"";position:absolute;border-radius:50%;pointer-events:none}
+    .top:before{width:320px;height:320px;right:-80px;top:-150px;background:radial-gradient(circle,rgba(34,211,238,.35),transparent 68%)}
+    .top:after{inset:0;border-radius:0;background:linear-gradient(rgba(125,211,252,.08) 1px,transparent 1px) 0 0/28px 28px,linear-gradient(90deg,rgba(125,211,252,.08) 1px,transparent 1px) 0 0/28px 28px}
+    .top-in{position:relative;z-index:1;max-width:1160px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+    .brand h1{font:700 38px/1 var(--head);letter-spacing:.04em;margin:0;text-shadow:0 0 22px rgba(34,211,238,.55)}
+    .brand h1:before{content:">_ ";font-family:var(--mono);color:#22d3ee;font-size:.62em;letter-spacing:0;vertical-align:.12em}
+    .brand .tagline{margin:8px 0 0;font:500 12.5px var(--mono);color:#a5f3fc;letter-spacing:.01em}
+    .brand .tagline:after{content:"";display:inline-block;width:7px;height:14px;margin-left:5px;vertical-align:-2px;background:#22d3ee;animation:blink 1.1s steps(1) infinite}
+    @keyframes blink{50%{opacity:0}}
+
+    /* Top-right mode tabs */
+    .tabs{display:inline-flex;flex-wrap:wrap;gap:6px;padding:5px;border-radius:16px;background:rgba(2,8,23,.55);border:1px solid rgba(125,211,252,.28);backdrop-filter:blur(6px)}
+    .tab{border:0;background:transparent;color:rgba(255,255,255,.88);padding:9px 14px;border-radius:11px;font-weight:700;font-size:13px;cursor:pointer;transition:background .15s,color .15s,box-shadow .15s;white-space:nowrap}
+    .tab:hover:not(.active){background:rgba(255,255,255,.14);color:#fff}
+    .tab.active{background:#22d3ee;color:#04202a;box-shadow:0 0 16px rgba(34,211,238,.55)}
+    .tab .t-idx{display:inline-block;margin-right:4px;opacity:.75;font-family:var(--mono)}
+
+    .wrap{max-width:1160px;margin:-34px auto 0;padding:0 16px 130px;position:relative;z-index:2}
+    .cols{display:grid;gap:14px}
+    @media(min-width:980px){.cols{grid-template-columns:350px minmax(0,1fr);align-items:start}.side{position:sticky;top:14px}}
+
+    /* Cards with step colour */
+    .card{--c:var(--violet);--cs:var(--violet-s);background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;box-shadow:0 6px 20px rgba(15,23,42,.07);position:relative;border-top:3px solid var(--c)}
+    .card:after{content:"";position:absolute;right:14px;top:9px;width:6px;height:6px;border-radius:50%;background:#f87171;box-shadow:11px 0 0 #fbbf24,22px 0 0 #34d399;opacity:.85;pointer-events:none}
+    .side .card+.card{margin-top:12px}
+    .c-violet{--c:var(--violet);--cs:var(--violet-s)}
+    .c-teal{--c:var(--teal);--cs:var(--teal-s)}
+    .c-orange{--c:var(--orange);--cs:var(--orange-s)}
+    .c-pink{--c:var(--pink);--cs:var(--pink-s)}
+    .c-green{--c:var(--green);--cs:var(--green-s)}
+    .ch{display:flex;align-items:center;gap:11px;margin-bottom:13px}
+    .num{flex:none;width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:var(--c);color:#fff;font:700 14px var(--mono);box-shadow:0 0 0 3px var(--cs)}
+    h2{font:700 16px/1.15 var(--head);margin:0}
+    .sub{margin:2px 0 0;color:var(--muted);font-size:12.5px}
+    label.f{display:block;font-size:12.5px;font-weight:600;color:var(--ink2);margin:0 0 5px}
+    .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    select,input[type=number],input[type=search],.qa-combo-wrap input{width:100%;padding:10px 12px;min-height:44px;border:2px solid var(--line);border-radius:12px;background:#f8fbff}
+    select:focus,input:focus,.qa-combo-wrap input:focus{border-color:var(--c);background:#fff;outline:none}
+
+    /* === SEARCHABLE DROPDOWN (GAYA GOOGLE SHEETS) === */
+    .qa-combo{position:relative;width:100%}
+    .qa-combo-wrap{position:relative;display:flex;align-items:center}
+    .qa-combo-wrap input{width:100%;padding-right:52px!important}
+    .qa-combo-btns{position:absolute;right:8px;display:flex;align-items:center;gap:2px}
+    .qa-combo-clear,.qa-combo-arrow{border:none;background:transparent;color:#64748b;cursor:pointer;font-size:12px;padding:4px 6px;border-radius:6px;line-height:1}
+    .qa-combo-clear:hover,.qa-combo-arrow:hover{background:#e2e8f0;color:#0f172a}
+    .qa-combo-menu{display:none;position:absolute;top:calc(100% + 4px);left:0;right:0;max-height:230px;overflow-y:auto;background:#ffffff;border:1px solid #cbd5e1;border-radius:12px;box-shadow:0 12px 28px rgba(15,23,42,.15);z-index:9999;padding:4px 0}
+    .qa-combo-menu.open{display:block}
+    .qa-combo-opt{padding:8px 12px;font-size:13px;color:#1e293b;cursor:pointer;border-bottom:1px solid #f1f5f9;line-height:1.35}
+    .qa-combo-opt:last-child{border-bottom:none}
+    .qa-combo-opt:hover,.qa-combo-opt.active{background:#eef2ff;color:#1d4ed8;font-weight:600}
+    .qa-combo-opt.selected{background:#f1f5f9;font-weight:600}
+    .qa-combo-opt mark{background:#fef08a;color:#0f172a;padding:0 1px;border-radius:2px}
+    .qa-combo-empty{padding:10px 12px;font-size:12.5px;color:#64748b;text-align:center}
+    .qa-combo-more{padding:6px 12px;font-size:11.5px;color:#64748b;background:#f8fafc;text-align:center;border-top:1px solid #e2e8f0}
+
+    /* Mode options (radio & checkbox) */
+    .opts{display:grid;gap:8px}
+    .opt{position:relative;display:block;cursor:pointer}
+    .opt input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+    .opt span{display:block;padding:10px 12px 10px 42px;border:2px solid var(--line);border-radius:12px;background:#f8fbff;position:relative;transition:border-color .12s,background .12s}
+    .opt span:before{content:"";position:absolute;left:13px;top:14px;width:16px;height:16px;border-radius:50%;border:2px solid var(--line2);background:#fff}
+    .opt.chk span{padding:9px 12px 9px 40px}
+    .opt.chk span:before{top:11px;border-radius:5px}
+    .opt b{display:block;font-weight:650}
+    .opt em{display:block;font-style:normal;color:var(--muted);font-size:12px}
+    .opt:hover span{border-color:var(--line2)}
+    .opt input:checked + span{border-color:var(--c);background:var(--cs)}
+    .opt input[type=radio]:checked + span:before{border-color:var(--c);background:radial-gradient(var(--c) 0 4px,#fff 5px)}
+    .opt input[type=checkbox]:checked + span:before{border-color:var(--c);background:var(--c) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-6.5' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px no-repeat}
+    .opt input:focus-visible + span{outline:3px solid rgba(8,145,178,.45);outline-offset:2px}
+    .sheet-list{max-height:230px;overflow:auto;padding-right:2px}
+
+    .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:14px;background:var(--cs)}
+    .seg.seg2{grid-template-columns:repeat(2,1fr)}
+    .seg label{position:relative;cursor:pointer}
+    .seg input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+    .seg span{display:block;text-align:center;padding:9px 4px;border-radius:10px;font-weight:650;font-size:13px;color:var(--ink2)}
+    .seg input:checked + span{background:var(--c);color:#fff;box-shadow:0 3px 8px rgba(0,0,0,.18)}
+    .seg input:focus-visible + span{outline:3px solid rgba(37,99,235,.4)}
+    .hint{margin:9px 0 0;color:var(--muted);font-size:12px}
+
+    /* Info pills on Auto Finding & Auto Lock */
+    .hl-info{display:flex;align-items:center;gap:8px;margin:0 0 12px;padding:9px 12px;border-radius:12px;background:var(--hl-s);border:1px solid rgba(234,67,53,.28);color:#7f1d1d;font-size:12.5px;font-weight:500}
+    .hl-swatch{flex:none;width:14px;height:14px;border-radius:4px;background:#ea4335;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+    .lock-info{display:flex;align-items:center;gap:8px;margin:0 0 12px;padding:9px 12px;border-radius:12px;background:var(--indigo-s);border:1px solid rgba(79,70,229,.25);color:#312e81;font-size:12.5px;font-weight:500}
+
+    .status-info{display:flex;align-items:flex-start;gap:8px;margin:0 0 12px;padding:9px 12px;border-radius:12px;background:var(--teal-s);border:1px solid rgba(8,145,178,.3);color:#155e75;font-size:12.5px;font-weight:500}
+    .status-info ul{margin:4px 0 0;padding-left:16px}
+
+    /* Quick Adjust Paste Box */
+    .paste-box{border:2px dashed var(--line2);border-radius:14px;padding:18px 12px;text-align:center;background:#f8fbff;cursor:pointer;transition:border-color .15s,background .15s}
+    .paste-box:hover,.paste-box:focus{border-color:var(--orange);background:var(--orange-s);outline:none}
+    .region-pill{display:inline-block;margin-top:5px;padding:2px 9px;border-radius:99px;font-size:11.5px;font-weight:700;background:#e2e8f0;color:#475569}
+    .region-pill.r1{background:var(--teal-s);color:var(--teal)}
+    .region-pill.r2{background:var(--orange-s);color:var(--orange)}
+
+    .pillrow{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+    .pill{border:0;background:var(--cs);color:var(--c);border-radius:999px;padding:6px 13px;font-size:12.5px;font-weight:700;cursor:pointer}
+    .pill:hover:not(:disabled){filter:brightness(.96);box-shadow:inset 0 0 0 2px var(--c)}
+    .pill:disabled{opacity:.45;cursor:not-allowed}
+
+    /* Store panel */
+    .store-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+    .count{flex:none;text-align:center;min-width:76px;padding:6px 12px;border-radius:14px;background:var(--cs);color:var(--c)}
+    .count b{display:block;font:700 26px/1 var(--mono)}
+    .count span{font-size:11.5px;font-weight:600}
+    .tools{display:grid;gap:10px;margin-bottom:12px}
+    .chips{display:flex;gap:6px;flex-wrap:wrap}
+    .chip{border:2px solid var(--line);background:#fff;border-radius:999px;padding:6px 13px;font-size:13px;font-weight:650;cursor:pointer;color:var(--ink2)}
+    .chip i{font-style:normal;margin-left:6px;padding:1px 7px;border-radius:99px;background:#e6edf6;font-size:12px;font-family:var(--mono)}
+    .chip[data-filter=ALL]:hover{border-color:var(--violet);color:var(--violet)}
+    .chip[data-filter="REGION 1"]:hover{border-color:var(--teal);color:var(--teal)}
+    .chip[data-filter="REGION 2"]:hover{border-color:var(--orange);color:var(--orange)}
+    .chip[data-filter=NONE]:hover{border-color:var(--red);color:var(--red)}
+    .stores{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:8px;max-height:540px;overflow:auto;padding:3px}
+    .tile{--rc:#94a3b8;--rs:#f1f5f9;position:relative;display:block;cursor:pointer;padding:11px 42px 11px 14px;border:2px solid var(--line);border-radius:14px;background:#fff;min-width:0;transition:border-color .12s,background .12s}
+    .tile.r1{--rc:var(--teal);--rs:var(--teal-s)}
+    .tile.r2{--rc:var(--orange);--rs:var(--orange-s)}
+    .tile input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+    .tile:hover{border-color:var(--rc)}
+    .t-name{display:block;font-weight:700;overflow-wrap:anywhere}
+    .t-meta{display:inline-block;margin-top:3px;padding:1px 8px;border-radius:99px;background:var(--rs);color:var(--rc);font-size:11.5px;font-weight:700}
+    .tile:after{content:"";position:absolute;right:12px;top:50%;width:22px;height:22px;margin-top:-11px;border-radius:50%;border:2px solid var(--line2);background:#fff}
+    .tile.on{border-color:var(--rc);background:var(--rs)}
+    .tile.on .t-meta{background:#fff}
+    .tile.on:after{border-color:var(--rc);background:var(--rc) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-6.5' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/14px no-repeat}
+    .tile:focus-within{outline:3px solid rgba(5,150,105,.35);outline-offset:1px}
+    .empty{grid-column:1/-1;padding:30px 12px;text-align:center;color:var(--muted)}
+    .skeleton{height:62px;border-radius:14px;background:linear-gradient(90deg,#e2eaf4,#f4f8fd,#e2eaf4);background-size:200% 100%;animation:sk 1.2s linear infinite}
+    @keyframes sk{to{background-position:-200% 0}}
+
+    details{margin-top:12px;font-size:12.5px;color:var(--ink2)}
+    summary{cursor:pointer;font-weight:650}
+    details ul{margin:8px 0 0;padding-left:18px;max-height:170px;overflow:auto}
+    details li{margin:2px 0;overflow-wrap:anywhere}
+
+    .alert{padding:11px 14px;border-radius:12px;font-size:13px;margin:0 0 12px;overflow-wrap:anywhere;font-weight:500}
+    .alert.warn{background:var(--amber-s);color:var(--amber)}
+    .alert.err{background:var(--red-s);color:var(--red)}
+
+    /* Success banner (after closing dialog) */
+    .banner{display:flex;align-items:center;gap:12px;margin-bottom:14px;padding:12px 14px;border-radius:16px;background:var(--green-s);border:2px solid #86e0bb;color:#064e3b}
+    .banner .tick{flex:none;width:34px;height:34px;border-radius:50%;background:var(--green);display:grid;place-items:center}
+    .banner .tick svg{width:18px;height:18px}
+    .banner p{margin:0;flex:1;min-width:0;font-weight:600}
+    .banner button{flex:none;border:0;background:#fff;color:#064e3b;font-weight:700;padding:7px 13px;border-radius:99px;cursor:pointer}
+
+    /* Action bar */
+    .bar{position:fixed;left:0;right:0;bottom:0;z-index:5;background:rgba(255,255,255,.97);border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));box-shadow:0 -6px 20px rgba(15,23,42,.08)}
+    .bar-in{max-width:1160px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:14px}
+    .sum{min-width:0}
+    .sum b{display:block;font-weight:750}
+    .sum span{display:block;color:var(--muted);font-size:12.5px}
+    .go{display:inline-flex;align-items:center;gap:9px;border:0;border-radius:14px;background:linear-gradient(110deg,#2563eb,#0891b2 70%,#22d3ee);color:#fff;font-weight:750;font-size:15px;padding:13px 26px;cursor:pointer;white-space:nowrap;box-shadow:0 8px 18px rgba(8,145,178,.32)}
+    .go.hl-mode{background:linear-gradient(110deg,#dc2626,#ea4335 65%,#ea580c);box-shadow:0 8px 18px rgba(234,67,53,.3)}
+    .go.status-mode{background:linear-gradient(110deg,#0891b2,#059669 75%,#22c55e);box-shadow:0 8px 18px rgba(5,150,105,.3)}
+    .go.lock-mode{background:linear-gradient(110deg,#4338ca,#6d28d9 70%,#0891b2);box-shadow:0 8px 18px rgba(79,70,229,.3)}
+    .go.unlock-mode{background:linear-gradient(110deg,#0d9488,#16a34a 75%,#22c55e);box-shadow:0 8px 18px rgba(13,148,136,.28)}
+    .go.adjust-mode{background:linear-gradient(110deg,#ea580c,#f97316 65%,#f59e0b);box-shadow:0 8px 18px rgba(234,88,12,.3)}
+    .go:hover:not(:disabled){filter:brightness(1.07)}
+    .go:disabled{background:#c5d0de;box-shadow:none;cursor:not-allowed}
+    .spin{width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;animation:rot .7s linear infinite}
+    @keyframes rot{to{transform:rotate(360deg)}}
+
+    /* Success dialog */
+    .overlay{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:16px;background:rgba(6,11,24,.62);backdrop-filter:blur(3px)}
+    .dialog{position:relative;overflow:hidden;width:100%;max-width:460px;max-height:92vh;overflow-y:auto;background:#fff;border-radius:24px;padding:28px 22px 20px;text-align:center;box-shadow:0 24px 60px rgba(6,11,24,.4),0 0 0 1px rgba(34,211,238,.25);animation:pop .35s cubic-bezier(.2,.9,.3,1.2)}
+    @keyframes pop{from{transform:scale(.88);opacity:0}to{transform:scale(1);opacity:1}}
+    .badge{width:84px;height:84px;margin:0 auto 12px;border-radius:50%;display:grid;place-items:center;background:var(--green)}
+    .badge.info{background:var(--violet)}
+    .badge.note{background:#f59e0b}
+    .badge svg{width:44px;height:44px}
+    .badge path{stroke-dasharray:40;stroke-dashoffset:40;animation:draw .5s .25s ease forwards}
+    @keyframes draw{to{stroke-dashoffset:0}}
+    .dialog h3{font:700 24px/1.15 var(--head);margin:0 0 4px}
+    .dialog .when{margin:0 0 14px;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+    .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+    .stats.cols4{grid-template-columns:repeat(2,1fr)}
+    .stat{padding:12px 6px;border-radius:14px}
+    .stat b{display:block;font:700 26px/1.1 var(--mono)}
+    .stat span{font-size:12px;font-weight:600}
+    .stat.s0{background:var(--violet-s);color:var(--violet)}
+    .stat.s1{background:var(--teal-s);color:var(--teal)}
+    .stat.s2{background:var(--orange-s);color:var(--orange)}
+    .stat.s3{background:var(--pink-s);color:var(--pink)}
+    .dialog details{text-align:left;margin:8px 0 0;padding:10px 12px;border-radius:12px;background:#f6f9fd}
+    .dialog details.warnbox{background:var(--amber-s);color:var(--amber)}
+    .acts{display:grid;gap:8px;margin-top:16px}
+    .btn{display:block;width:100%;text-align:center;text-decoration:none;border:0;border-radius:14px;padding:13px 16px;font-weight:750;cursor:pointer}
+    .btn.main{background:linear-gradient(110deg,#059669,#0891b2);color:#fff}
+    .btn.alt{background:#e6edf6;color:var(--ink2)}
+    .confetti{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+    .confetti i{position:absolute;top:-14px;width:9px;height:14px;border-radius:2px;animation:fall 2.4s ease-in forwards}
+    @keyframes fall{to{transform:translateY(560px) rotate(540deg);opacity:0}}
+
+    /* Loader: gelas terisi jus */
+    .loader{max-width:300px;padding:26px 22px 22px;text-align:center}
+    .loader svg{width:130px;height:174px;display:block;margin:0 auto 6px;overflow:visible}
+    .loader h3{font:700 19px/1.2 var(--head);margin:0 0 4px}
+    .loader p{margin:0;color:var(--muted);font-size:13px}
+    .loader .pct{font:700 13px var(--mono);color:var(--pink);margin-top:8px;display:block}
+    .wave{animation:wave 1.1s linear infinite}
+    @keyframes wave{to{transform:translateX(-60px)}}
+    .bubble{animation:bub 1.8s ease-in infinite;opacity:0}
+    .bubble.b2{animation-delay:.6s}.bubble.b3{animation-delay:1.1s}
+    @keyframes bub{0%{transform:translateY(0);opacity:0}20%{opacity:.8}100%{transform:translateY(-70px);opacity:0}}
+
+    @media(max-width:640px){.brand h1{font-size:30px}.stat b{font-size:22px}.go{padding:13px 18px}.banner{flex-wrap:wrap}.tabs{width:100%}.tab{flex:1;text-align:center;padding:9px 8px;font-size:12px}}
+    @media(prefers-reduced-motion:reduce){.skeleton,.spin,.dialog,.badge path,.confetti i,.wave,.bubble{animation:none}.badge path{stroke-dashoffset:0}.confetti{display:none}}
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="top-in">
+      <div class="brand">
+        <h1>ARFI</h1>
+        <p class="tagline">Automatically Recap Findings Identification</p>
+      </div>
+      <nav class="tabs" role="tablist" aria-label="Menu ARFI">
+        <button id="tabRecap" class="tab active" type="button" role="tab" aria-selected="true" data-tab="RECAP"><span class="t-idx">1.</span>Auto Recap</button>
+        <button id="tabFinding" class="tab" type="button" role="tab" aria-selected="false" data-tab="FINDING"><span class="t-idx">2.</span>Auto Highlight</button>
+        <button id="tabStatus" class="tab" type="button" role="tab" aria-selected="false" data-tab="STATUS"><span class="t-idx">3.</span>Auto Update Status</button>
+        <button id="tabLock" class="tab" type="button" role="tab" aria-selected="false" data-tab="LOCK"><span class="t-idx">4.</span>Auto Lock</button>
+        <button id="tabAdjust" class="tab" type="button" role="tab" aria-selected="false" data-tab="ADJUST"><span class="t-idx">5.</span>Quick Adjust</button>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <div class="cols">
+      <aside class="side">
+        <section class="card c-violet">
+          <div class="ch"><span class="num" id="numPeriod">1</span><div><h2>Periode</h2><p class="sub">Pilih tahun dan bulan</p></div></div>
+          <div class="row2">
+            <div><label class="f" for="year">Tahun</label><select id="year"></select></div>
+            <div><label class="f" for="month">Bulan</label><select id="month"></select></div>
+          </div>
+        </section>
+
+        <!-- Mode pemeriksaan (Auto Recap & Auto Finding) -->
+        <section id="cardMode" class="card c-teal">
+          <div class="ch"><span class="num" id="numMode">2</span><div><h2>Yang diperiksa</h2><p class="sub">Pilih jenis analisis</p></div></div>
+          <div class="opts" role="radiogroup" aria-label="Jenis pemeriksaan">
+            <label class="opt"><input type="radio" name="targetMode" value="ALL" checked><span><b>Semua</b><em>Variance usage, penyusutan, dan kitchen supplies</em></span></label>
+            <label class="opt"><input type="radio" name="targetMode" value="BOTH"><span><b>Penyusutan dan variance usage</b><em>Periksa keduanya sekaligus</em></span></label>
+            <label class="opt"><input type="radio" name="targetMode" value="PENYUSUTAN"><span><b>Penyusutan</b><em>Sheet Penyusutan</em></span></label>
+            <label class="opt"><input type="radio" name="targetMode" value="VARIANCE"><span><b>Variance usage</b><em>Sheet Variance - Usage</em></span></label>
+            <label class="opt"><input type="radio" name="targetMode" value="KITCHEN"><span><b>Kitchen Supplies - SO</b><em>Sheet Kitchen Supplies - SO (usage minus)</em></span></label>
+          </div>
+        </section>
+
+        <!-- Panduan Cepat (khusus Quick Adjust) -->
+        <section id="cardAdjustGuide" class="card c-teal" hidden>
+          <div class="ch"><span class="num">i</span><div><h2>Alur Cepat Adjust</h2><p class="sub">Tanpa perlu buka file Master Finding</p></div></div>
+          <ol style="margin:0;padding-left:18px;font-size:12.5px;color:var(--ink2);line-height:1.6;">
+            <li><b>Adjust</b> data di file store &amp; ambil screenshot (<code>Win+Shift+S</code>).</li>
+            <li>Isi Store, Tanggal, &amp; Item lalu tekan <b><code>Ctrl + V</code></b> pada kotak Evidence.</li>
+            <li>Klik <b>Kirim ke Master Finding</b> — otomatis masuk ke <b>REGION 1 / 2</b> beserta link Evidence.</li>
+          </ol>
+        </section>
+
+        <!-- Pilih sheet Data Analysis (khusus Auto Lock) -->
+        <section id="cardLockSheets" class="card c-teal" hidden>
+          <div class="ch"><span class="num" id="numLockSheets">2</span><div><h2>Pilih sheet</h2><p class="sub">Sheet pada Data Analysis</p></div></div>
+          <div id="lockSheetList" class="opts sheet-list" role="group" aria-label="Pilih sheet Data Analysis"></div>
+          <div class="pillrow">
+            <button class="pill" type="button" id="btnSheetsAll">Pilih semua</button>
+            <button class="pill" type="button" id="btnSheetsNone">Kosongkan</button>
+          </div>
+        </section>
+
+        <!-- Tujuan sheet Finding (khusus Auto Recap) -->
+        <section id="cardSheet" class="card c-orange">
+          <div class="ch"><span class="num" id="numSheet">3</span><div><h2>Tulis ke sheet</h2><p class="sub">Tujuan di file Finding</p></div></div>
+          <div class="seg" role="radiogroup" aria-label="Sheet tujuan">
+            <label><input type="radio" name="targetSheet" value="AUTO" checked><span>Otomatis</span></label>
+            <label><input type="radio" name="targetSheet" value="REGION 1"><span>Region 1</span></label>
+            <label><input type="radio" name="targetSheet" value="REGION 2"><span>Region 2</span></label>
+          </div>
+          <p class="hint">Otomatis mengikuti sheet STORE HANDLE.</p>
+        </section>
+
+        <!-- Aksi Lock / Unlock (khusus Auto Lock) -->
+        <section id="cardLockAction" class="card c-orange" hidden>
+          <div class="ch"><span class="num" id="numLockAction">3</span><div><h2>Aksi kunci</h2><p class="sub">Pilih kunci atau buka kunci</p></div></div>
+          <div class="seg seg2" role="radiogroup" aria-label="Aksi kunci">
+            <label><input type="radio" name="lockAction" value="LOCK" checked><span>🔒 Lock</span></label>
+            <label><input type="radio" name="lockAction" value="UNLOCK"><span>🔓 Unlock</span></label>
+          </div>
+          <p id="lockActionHint" class="hint">Mengunci baris/kolom tanggal agar tidak bisa diedit tim store.</p>
+        </section>
+
+        <section id="cardDate" class="card c-pink">
+          <div class="ch"><span class="num" id="numDate">4</span><div><h2>Tanggal</h2><p class="sub" id="subDate">Rentang data yang dipindai</p></div></div>
+          <div class="row2">
+            <div><label class="f" for="startDay">Dari</label><input type="number" id="startDay" min="1" max="31" value="1" inputmode="numeric"></div>
+            <div><label class="f" for="endDay">Sampai</label><input type="number" id="endDay" min="1" max="31" value="31" inputmode="numeric"></div>
+          </div>
+          <div class="pillrow">
+            <button class="pill" type="button" id="qYesterday">Kemarin</button>
+            <button class="pill" type="button" id="qMonth">Seluruh bulan</button>
+          </div>
+        </section>
+      </aside>
+
+      <main>
+        <div id="banner" class="banner" hidden>
+          <span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+          <p id="bannerText"></p>
+          <button type="button" id="bannerBtn">Lihat detail</button>
+        </div>
+
+        <div id="notice" class="alert warn" hidden></div>
+        <div id="errorBox" class="alert err" hidden role="alert"></div>
+
+        <!-- PANEL UTAMA TAB 1-4: PILIH STORE -->
+        <section id="cardMainStore" class="card c-green">
+          <div class="store-head">
+            <div class="ch" style="margin:0"><span class="num" id="numStore">5</span><div><h2>Pilih store</h2><p class="sub">Dari file Data Analysis bulan ini</p></div></div>
+            <div class="count" aria-live="polite"><b id="countNum">0</b><span>dipilih</span></div>
+          </div>
+
+          <div id="hlInfo" class="hl-info" hidden>
+            <span class="hl-swatch" aria-hidden="true"></span>
+            <span>Sel temuan di file Data Analysis akan diwarnai <b>#ea4335</b> (Variance: <b>QTY</b> · Penyusutan: <b>QTY &amp; %</b> · Kitchen SO: <b>USAGE minus</b>).</span>
+          </div>
+
+          <div id="statusInfo" class="status-info" hidden>
+            <span aria-hidden="true">&#128260;</span>
+            <span><b>Auto Update Status</b> membaca temuan di REGION 1 &amp; 2 yang berstatus On Progress / Not Clear, lalu membandingkannya dengan data terbaru di Data Analysis:
+              <ul>
+                <li>Belum lewat due date &amp; masih temuan: <b>Not Clear</b></li>
+                <li>Belum lewat due date &amp; sudah bersih: <b>Clear</b> + <b>On Time</b></li>
+                <li>Sudah lewat due date: <b>Clear</b> + <b>Over Due</b></li>
+              </ul>
+            </span>
+          </div>
+
+          <div id="lockInfo" class="lock-info" hidden>
+            <span aria-hidden="true">🔒</span>
+            <span><b>Auto Lock</b> mendeteksi kolom tanggal horizontal maupun baris tanggal vertikal secara otomatis pada sheet Data Analysis yang dipilih. Hanya <b>Cost Control / Owner</b> yang tetap dapat mengedit sel terkunci.</span>
+          </div>
+
+          <div class="tools">
+            <input id="search" type="search" placeholder="Cari nama store" aria-label="Cari nama store" autocomplete="off">
+            <div class="chips">
+              <button class="chip" type="button" data-filter="ALL">Pilih semua<i id="cAll">0</i></button>
+              <button class="chip" type="button" data-filter="REGION 1">Region 1<i id="cR1">0</i></button>
+              <button class="chip" type="button" data-filter="REGION 2">Region 2<i id="cR2">0</i></button>
+              <button class="chip" type="button" data-filter="NONE">Kosongkan</button>
+            </div>
+          </div>
+
+          <div id="stores" class="stores"></div>
+          <p id="regionNote" class="alert warn" style="margin:12px 0 0" hidden></p>
+          <details id="unmatched" hidden>
+            <summary id="unmatchedSum"></summary>
+            <ul id="unmatchedList"></ul>
+          </details>
+        </section>
+
+        <!-- PANEL UTAMA TAB 5: QUICK ADJUST -->
+        <section id="panelAdjust" class="card c-orange" hidden>
+          <div class="ch">
+            <span class="num">2</span>
+            <div>
+              <h2>Quick Input Finding (Adjust)</h2>
+              <p class="sub">Tempel screenshot (Ctrl+V) lalu kirim langsung ke Master Finding</p>
+            </div>
+          </div>
+
+          <div style="margin-bottom:12px;">
+            <label class="f" for="adjStore">Store</label>
+            <div class="qa-combo" id="comboStore">
+              <div class="qa-combo-wrap">
+                <input type="text" id="adjStore" placeholder="Ketik atau pilih nama store (contoh: CIKARANG)" autocomplete="off">
+                <div class="qa-combo-btns">
+                  <button type="button" class="qa-combo-clear" title="Hapus" tabindex="-1" hidden>✕</button>
+                  <button type="button" class="qa-combo-arrow" title="Tampilkan pilihan" tabindex="-1">▾</button>
+                </div>
+              </div>
+              <div class="qa-combo-menu" role="listbox"></div>
+            </div>
+            <span id="adjStoreRegionBadge" class="region-pill" hidden></span>
+          </div>
+
+          <div class="row2" style="margin-bottom:12px;">
+            <div>
+              <label class="f" for="adjDataDate">Data Date (Tgl Data)</label>
+              <input type="number" id="adjDataDate" min="1" max="31" placeholder="1 - 31" inputmode="numeric">
+            </div>
+            <div>
+              <label class="f" for="adjDateConfirm">Date Confirm</label>
+              <input type="number" id="adjDateConfirm" min="1" max="31" inputmode="numeric">
+            </div>
+          </div>
+
+          <div class="row2" style="margin-bottom:12px;">
+            <div>
+              <label class="f" for="adjFindingSheet">Finding Sheet</label>
+              <div class="qa-combo" id="comboSheet">
+                <div class="qa-combo-wrap">
+                  <input type="text" id="adjFindingSheet" value="Process - Management" placeholder="Pilih Finding Sheet" autocomplete="off">
+                  <div class="qa-combo-btns">
+                    <button type="button" class="qa-combo-clear" title="Hapus" tabindex="-1">✕</button>
+                    <button type="button" class="qa-combo-arrow" title="Tampilkan pilihan" tabindex="-1">▾</button>
+                  </div>
+                </div>
+                <div class="qa-combo-menu" role="listbox"></div>
+              </div>
+            </div>
+            <div>
+              <label class="f" for="adjKlasifikasi">Klasifikasi</label>
+              <div class="qa-combo" id="comboKlasifikasi">
+                <div class="qa-combo-wrap">
+                  <input type="text" id="adjKlasifikasi" placeholder="Pilih Klasifikasi" autocomplete="off">
+                  <div class="qa-combo-btns">
+                    <button type="button" class="qa-combo-clear" title="Hapus" tabindex="-1" hidden>✕</button>
+                    <button type="button" class="qa-combo-arrow" title="Tampilkan pilihan" tabindex="-1">▾</button>
+                  </div>
+                </div>
+                <div class="qa-combo-menu" role="listbox"></div>
+              </div>
+            </div>
+          </div>
+
+          <div style="margin-bottom:12px;">
+            <label class="f" for="adjItem">Item</label>
+            <div class="qa-combo" id="comboItem">
+              <div class="qa-combo-wrap">
+                <input type="text" id="adjItem" placeholder="Ketik atau pilih item (contoh: Gula Kuning (Kg))" autocomplete="off">
+                <div class="qa-combo-btns">
+                  <button type="button" class="qa-combo-clear" title="Hapus" tabindex="-1" hidden>✕</button>
+                  <button type="button" class="qa-combo-arrow" title="Tampilkan pilihan" tabindex="-1">▾</button>
+                </div>
+              </div>
+              <div class="qa-combo-menu" role="listbox"></div>
+            </div>
+          </div>
+
+          <div class="row2" style="margin-bottom:12px;">
+            <div>
+              <label class="f" for="adjStatus">Status</label>
+              <select id="adjStatus">
+                <option value="Clear" selected>Clear</option>
+                <option value="On Progress">On Progress</option>
+                <option value="Not Clear">Not Clear</option>
+              </select>
+            </div>
+            <div>
+              <label class="f" for="adjFollowUp">Follow Up</label>
+              <div class="qa-combo" id="comboFollowUp">
+                <div class="qa-combo-wrap">
+                  <input type="text" id="adjFollowUp" value="Adjusment" placeholder="Pilih Follow Up" autocomplete="off">
+                  <div class="qa-combo-btns">
+                    <button type="button" class="qa-combo-clear" title="Hapus" tabindex="-1">✕</button>
+                    <button type="button" class="qa-combo-arrow" title="Tampilkan pilihan" tabindex="-1">▾</button>
+                  </div>
+                </div>
+                <div class="qa-combo-menu" role="listbox"></div>
+              </div>
+            </div>
+          </div>
+
+          <div style="margin-bottom:12px;">
+            <label class="f">Evidence Screenshot (Langsung Ctrl + V)</label>
+            <div id="adjPasteBox" class="paste-box" tabindex="0">
+              <b>📋 Klik di sini lalu tekan Ctrl + V</b><br>
+              <span style="font-size:12px;color:var(--muted);">Screenshot dari clipboard otomatis diunggah menjadi link Evidence</span>
+            </div>
+            <div id="adjPreviewWrap" hidden style="margin-top:8px;">
+              <img id="adjPreviewImg" alt="Preview Screenshot" style="width:100%;max-height:200px;object-fit:contain;border-radius:12px;border:1px solid var(--line);background:#f8fafc;">
+              <div class="pillrow">
+                <button type="button" class="pill" onclick="clearAdjImage()">✕ Hapus Screenshot</button>
+              </div>
+            </div>
+          </div>
+
+          <label class="opt chk" style="margin-bottom:14px;">
+            <input type="checkbox" id="adjMarkStore">
+            <span><b>Otomatis tandai ADJUST BY CC di sheet store</b><em>Ubah kolom Color Indicator menjadi oranye (#ff9900)</em></span>
+          </label>
+
+          <button type="button" id="btnRunQuickAdjust" class="go adjust-mode" style="width:100%;justify-content:center;" onclick="submitQuickAdjust()">
+            🚀 Kirim ke Master Finding
+          </button>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="bottomBar" class="bar">
+    <div class="bar-in">
+      <div class="sum"><b id="sumMain">Belum ada store dipilih</b><span id="sumSub"></span></div>
+      <button id="btnRun" class="go" type="button" disabled>Tulis finding</button>
+    </div>
+  </div>
+
+  <div id="loader" class="overlay" hidden>
+    <div class="dialog loader" role="status" aria-live="polite" aria-labelledby="lTitle">
+      <svg viewBox="0 0 130 174" aria-hidden="true">
+        <defs>
+          <clipPath id="glassClip"><path d="M22 28 L108 28 L97 150 Q96 160 86 160 L44 160 Q34 160 33 150 Z"/></clipPath>
+          <linearGradient id="juiceG" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#4ade80"/><stop offset="1" stop-color="#0891b2"/>
+          </linearGradient>
+        </defs>
+        <path d="M78 6 L92 6 L84 120" fill="none" stroke="#7c3aed" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/>
+        <path d="M22 28 L108 28 L97 150 Q96 160 86 160 L44 160 Q34 160 33 150 Z" fill="#ecfeff"/>
+        <g clip-path="url(#glassClip)">
+          <g id="juice" transform="translate(0,160)">
+            <g class="wave"><path d="M-60 0 Q-45 -8 -30 0 T0 0 T30 0 T60 0 T90 0 T120 0 T150 0 T180 0 L180 140 L-60 140 Z" fill="url(#juiceG)"/></g>
+            <circle class="bubble" cx="55" cy="90" r="3" fill="#fff"/>
+            <circle class="bubble b2" cx="75" cy="100" r="2.5" fill="#fff"/>
+            <circle class="bubble b3" cx="65" cy="95" r="2" fill="#fff"/>
+          </g>
+        </g>
+        <path d="M30 40 L37 140" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".7"/>
+        <path d="M22 28 L108 28 L97 150 Q96 160 86 160 L44 160 Q34 160 33 150 Z" fill="none" stroke="#0e7490" stroke-width="3.5" stroke-linejoin="round"/>
+        <circle cx="104" cy="28" r="14" fill="#bef264" stroke="#65a30d" stroke-width="3"/>
+        <path d="M104 14 V42 M90 28 H118 M94 18 L114 38 M114 18 L94 38" stroke="#fff" stroke-width="1.5" opacity=".8"/>
+      </svg>
+      <h3 id="lTitle">Memproses...</h3>
+      <p id="lSub">Mohon tunggu</p>
+      <span class="pct" id="lPct">0%</span>
+    </div>
+  </div>
+
+  <div id="overlay" class="overlay" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dTitle">
+      <div id="confetti" class="confetti" aria-hidden="true"></div>
+      <div id="dBadge" class="badge"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+      <h3 id="dTitle">Berhasil</h3>
+      <p class="when" id="dSub"></p>
+      <div id="dStats" class="stats">
+        <div class="stat s0"><b id="dStat0">0</b><span id="dStat0Lbl">Store dipindai</span></div>
+        <div class="stat s1"><b id="dStat1">0</b><span id="dStat1Lbl">Ke Region 1</span></div>
+        <div class="stat s2"><b id="dStat2">0</b><span id="dStat2Lbl">Ke Region 2</span></div>
+        <div id="dStat3Box" class="stat s3" hidden><b id="dStat3">0</b><span id="dStat3Lbl">Sel Kitchen SO</span></div>
+      </div>
+      <div id="dNotes"></div>
+      <div class="acts">
+        <a id="dOpen" class="btn main" href="#" target="_blank" rel="noopener">Buka file Finding</a>
+        <button id="dClose" class="btn alt" type="button">Tutup</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const $ = id => document.getElementById(id);
+  const FALLBACK_SHEETS = ['Daily - SO', 'In, TITO', 'Waste - Management', 'Penyusutan', 'Variance - Usage', 'Kitchen Supplies - SO'];
+  let activeTab = 'RECAP'; // 'RECAP' | 'FINDING' | 'STATUS' | 'LOCK' | 'ADJUST'
+  let allStores = [], unmatched = [], availableSheets = FALLBACK_SHEETS.slice();
+  let selected = {}, selectedSheets = {}, current = null, reqId = 0, running = false, emptyMsg = '', lastResult = null;
+  let adjImageBase64 = '';
+  const qaCombos = {};
+
+  document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.tab').forEach(function (t) {
+      t.addEventListener('click', function () { switchTab(t.dataset.tab); });
+    });
+    $('year').addEventListener('change', function () { load($('year').value, $('month').value); });
+    $('month').addEventListener('change', function () { load($('year').value, $('month').value); });
+    $('search').addEventListener('input', renderStores);
+    $('btnRun').addEventListener('click', handleRunClick);
+    $('qYesterday').addEventListener('click', function () { setDays(yesterday(), yesterday()); });
+    $('qMonth').addEventListener('click', function () { setDays(1, daysInMonth()); });
+    $('btnSheetsAll').addEventListener('click', function () { setAllLockSheets(true); });
+    $('btnSheetsNone').addEventListener('click', function () { setAllLockSheets(false); });
+    ['startDay', 'endDay'].forEach(function (id) { $(id).addEventListener('input', updateSummary); });
+    document.querySelectorAll('input[name=targetSheet],input[name=targetMode],input[name=lockAction]').forEach(function (el) {
+      el.addEventListener('change', function () {
+        syncTabUI();
+        updateSummary();
+      });
+    });
+    document.querySelectorAll('[data-filter]').forEach(function (b) {
+      b.addEventListener('click', function () { selectByFilter(b.dataset.filter); });
+    });
+
+    initAllQaCombos();
+    $('dClose').addEventListener('click', closeDialog);
+    $('overlay').addEventListener('click', function (e) { if (e.target === $('overlay')) closeDialog(); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('overlay').hidden) closeDialog(); });
+    $('bannerBtn').addEventListener('click', function () { if (lastResult) openDialog(lastResult, false); });
+
+    setupQuickAdjustPaste();
+    renderLockSheets();
+    syncTabUI();
+    load();
+  });
+
+  /* ---------- Searchable Dropdown (Google Sheets Style) ---------- */
+  function escapeHtml_(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function highlightMatches_(text, tokens) {
+    const safe = escapeHtml_(text);
+    if (!tokens.length) return safe;
+    const escapedTokens = tokens
+      .map(function (t) { return escapeHtml_(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); })
+      .filter(Boolean);
+    if (!escapedTokens.length) return safe;
+    const rx = new RegExp('(' + escapedTokens.join('|') + ')', 'gi');
+    return safe.replace(rx, '<mark>$1</mark>');
+  }
+
+  function initQaCombo(comboId, opts) {
+    opts = opts || {};
+    const root = $(comboId);
+    if (!root) return null;
+    const input = root.querySelector('.qa-combo-wrap input');
+    const clearBtn = root.querySelector('.qa-combo-clear');
+    const arrowBtn = root.querySelector('.qa-combo-arrow');
+    const menu = root.querySelector('.qa-combo-menu');
+
+    let items = [];
+    let filtered = [];
+    let activeIdx = -1;
+    const MAX_RENDER = 120;
+
+    function syncClear() {
+      if (clearBtn) clearBtn.hidden = !input.value.trim();
+    }
+
+    function closeMenu() {
+      menu.classList.remove('open');
+      activeIdx = -1;
+    }
+
+    function setActive(idx) {
+      const nodes = menu.querySelectorAll('.qa-combo-opt');
+      nodes.forEach(function (n) { n.classList.remove('active'); });
+      if (idx >= 0 && idx < nodes.length) {
+        activeIdx = idx;
+        nodes[idx].classList.add('active');
+        nodes[idx].scrollIntoView({ block: 'nearest' });
+      } else {
+        activeIdx = -1;
+      }
+    }
+
+    function selectValue(val) {
+      input.value = val;
+      syncClear();
+      closeMenu();
+      if (typeof opts.onChange === 'function') opts.onChange(val);
+    }
+
+    function renderMenu(queryText) {
+      const q = String(queryText || '').trim().toLowerCase();
+      const tokens = q ? q.split(/\s+/) : [];
+      filtered = tokens.length
+        ? items.filter(function (it) {
+            const low = it.toLowerCase();
+            return tokens.every(function (tk) { return low.indexOf(tk) > -1; });
+          })
+        : items.slice();
+
+      menu.innerHTML = '';
+      activeIdx = -1;
+
+      if (!filtered.length) {
+        const empty = document.createElement('div');
+        empty.className = 'qa-combo-empty';
+        empty.textContent = items.length ? 'Tidak ada pilihan yang cocok' : 'Belum ada daftar pilihan';
+        menu.appendChild(empty);
+        menu.classList.add('open');
+        return;
+      }
+
+      const currentNorm = input.value.trim().toLowerCase();
+      const slice = filtered.slice(0, MAX_RENDER);
+      slice.forEach(function (val) {
+        const div = document.createElement('div');
+        div.className = 'qa-combo-opt' + (val.toLowerCase() === currentNorm ? ' selected' : '');
+        div.setAttribute('role', 'option');
+        div.innerHTML = highlightMatches_(val, tokens);
+        div.addEventListener('mousedown', function (e) {
+          e.preventDefault();
+          selectValue(val);
+        });
+        menu.appendChild(div);
+      });
+
+      if (filtered.length > MAX_RENDER) {
+        const more = document.createElement('div');
+        more.className = 'qa-combo-more';
+        more.textContent = 'Menampilkan ' + MAX_RENDER + ' dari ' + filtered.length + ' item. Ketik untuk menyaring...';
+        menu.appendChild(more);
+      }
+
+      menu.classList.add('open');
+    }
+
+    input.addEventListener('focus', function () {
+      const isExact = items.some(function (it) { return it.toLowerCase() === input.value.trim().toLowerCase(); });
+      renderMenu(isExact ? '' : input.value);
+    });
+
+    input.addEventListener('input', function () {
+      syncClear();
+      renderMenu(input.value);
+      if (typeof opts.onChange === 'function') opts.onChange(input.value);
+    });
+
+    input.addEventListener('keydown', function (e) {
+      const nodes = menu.querySelectorAll('.qa-combo-opt');
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (!menu.classList.contains('open')) renderMenu('');
+        else setActive(Math.min(nodes.length - 1, activeIdx + 1));
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (menu.classList.contains('open')) setActive(Math.max(0, activeIdx - 1));
+      } else if (e.key === 'Enter') {
+        if (menu.classList.contains('open') && activeIdx >= 0 && nodes[activeIdx]) {
+          e.preventDefault();
+          selectValue(nodes[activeIdx].textContent);
+        }
+      } else if (e.key === 'Escape') {
+        closeMenu();
+      }
+    });
+
+    if (clearBtn) {
+      clearBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        input.value = '';
+        syncClear();
+        renderMenu('');
+        input.focus();
+        if (typeof opts.onChange === 'function') opts.onChange('');
+      });
+    }
+
+    if (arrowBtn) {
+      arrowBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (menu.classList.contains('open')) {
+          closeMenu();
+        } else {
+          renderMenu('');
+          input.focus();
+        }
+      });
+    }
+
+    syncClear();
+
+    return {
+      setOptions: function (newList, defaultVal) {
+        items = Array.isArray(newList) ? newList.filter(Boolean) : [];
+        if (defaultVal !== undefined && defaultVal !== null) {
+          input.value = String(defaultVal);
+          syncClear();
+          if (typeof opts.onChange === 'function') opts.onChange(input.value);
+        }
+      },
+      setValue: function (val) {
+        input.value = String(val || '');
+        syncClear();
+        if (typeof opts.onChange === 'function') opts.onChange(input.value);
+      },
+      close: closeMenu
+    };
+  }
+
+  function initAllQaCombos() {
+    qaCombos.comboStore = initQaCombo('comboStore', { onChange: updateAdjStoreRegionBadge });
+    qaCombos.comboSheet = initQaCombo('comboSheet');
+    qaCombos.comboKlasifikasi = initQaCombo('comboKlasifikasi');
+    qaCombos.comboItem = initQaCombo('comboItem');
+    qaCombos.comboFollowUp = initQaCombo('comboFollowUp');
+
+    document.addEventListener('click', function (e) {
+      if (!e.target.closest('.qa-combo')) {
+        Object.keys(qaCombos).forEach(function (k) {
+          if (qaCombos[k]) qaCombos[k].close();
+        });
+      }
+    });
+  }
+
+  /* ---------- Tab switching ---------- */
+  function switchTab(tab) {
+    if (running || !tab || tab === activeTab) return;
+    activeTab = tab;
+    $('banner').hidden = true;
+    $('errorBox').hidden = true;
+    syncTabUI();
+    syncNotices();
+    renderStores();
+    renderUnmatched();
+    updateSummary();
+  }
+
+  function syncTabUI() {
+    const isRecap = (activeTab === 'RECAP');
+    const isFinding = (activeTab === 'FINDING');
+    const isStatus = (activeTab === 'STATUS');
+    const isLock = (activeTab === 'LOCK');
+    const isAdjust = (activeTab === 'ADJUST');
+    const lockAction = currentValue('lockAction') || 'LOCK';
+
+    $('tabRecap').classList.toggle('active', isRecap);
+    $('tabRecap').setAttribute('aria-selected', String(isRecap));
+    $('tabFinding').classList.toggle('active', isFinding);
+    $('tabFinding').setAttribute('aria-selected', String(isFinding));
+    $('tabStatus').classList.toggle('active', isStatus);
+    $('tabStatus').setAttribute('aria-selected', String(isStatus));
+    $('tabLock').classList.toggle('active', isLock);
+    $('tabLock').setAttribute('aria-selected', String(isLock));
+    $('tabAdjust').classList.toggle('active', isAdjust);
+    $('tabAdjust').setAttribute('aria-selected', String(isAdjust));
+
+    $('cardMode').hidden = (isLock || isAdjust);
+    $('cardAdjustGuide').hidden = !isAdjust;
+    $('cardLockSheets').hidden = !isLock;
+    $('cardSheet').hidden = !isRecap;
+    $('cardLockAction').hidden = !isLock;
+    $('cardDate').hidden = isAdjust;
+
+    $('cardMainStore').hidden = isAdjust;
+    $('panelAdjust').hidden = !isAdjust;
+    $('bottomBar').hidden = isAdjust;
+
+    $('hlInfo').hidden = !isFinding;
+    $('statusInfo').hidden = !isStatus;
+    $('lockInfo').hidden = !isLock;
+
+    $('subDate').textContent = isLock
+      ? 'Rentang tanggal yang dikunci / dibuka'
+      : 'Rentang data yang dipindai';
+
+    if (isLock) {
+      $('lockActionHint').textContent = (lockAction === 'LOCK')
+        ? 'Mengunci baris/kolom tanggal terpilih agar tidak bisa diedit tim store.'
+        : 'Membuka kunci ARFI pada tanggal terpilih agar tim store bisa mengedit kembali.';
+    }
+
+    $('numPeriod').textContent = '1';
+    if (isFinding || isStatus) {
+      $('numMode').textContent = '2';
+      $('numDate').textContent = '3';
+      $('numStore').textContent = '4';
+    } else if (isLock) {
+      $('numLockSheets').textContent = '2';
+      $('numLockAction').textContent = '3';
+      $('numDate').textContent = '4';
+      $('numStore').textContent = '5';
+    } else {
+      $('numMode').textContent = '2';
+      $('numSheet').textContent = '3';
+      $('numDate').textContent = '4';
+      $('numStore').textContent = '5';
+    }
+
+    const btn = $('btnRun');
+    btn.classList.toggle('hl-mode', isFinding);
+    btn.classList.toggle('status-mode', isStatus);
+    btn.classList.toggle('lock-mode', isLock && lockAction === 'LOCK');
+    btn.classList.toggle('unlock-mode', isLock && lockAction === 'UNLOCK');
+
+    if (!running) {
+      if (isFinding) btn.textContent = 'Highlight temuan';
+      else if (isStatus) btn.textContent = 'Update status';
+      else if (isLock) btn.textContent = (lockAction === 'LOCK') ? 'Kunci sheet' : 'Buka kunci';
+      else btn.textContent = 'Tulis finding';
+    }
+  }
+
+  function syncNotices() {
+    if (!current) return;
+    const msg = (activeTab === 'RECAP' || activeTab === 'STATUS' || activeTab === 'ADJUST')
+      ? (current.warning || '')
+      : (current.dataWarning || '');
+    if (msg) showNotice(msg); else $('notice').hidden = true;
+    emptyMsg = msg || 'Tidak ada store untuk periode ini.';
+  }
+
+  /* ---------- Data loading ---------- */
+  function load(year, month) {
+    const id = ++reqId;
+    hideMessages();
+    $('banner').hidden = true;
+    showSkeleton();
+    $('btnRun').disabled = true;
+    const call = google.script.run
+      .withSuccessHandler(function (d) { if (id === reqId) apply(d); })
+      .withFailureHandler(function (e) {
+        if (id !== reqId) return;
+        allStores = []; renderStores(); updateSummary();
+        showError(errMsg(e));
+      });
+    if (year) call.getAppOptions(year, month); else call.getAppOptions();
+  }
+
+  function apply(d) {
+    current = d;
+    const ys = $('year'); ys.innerHTML = '';
+    (d.years || []).forEach(function (y) { ys.appendChild(opt(y, y)); });
+    if (!(d.years || []).length) showError('Folder tahun belum ditemukan di folder Data Analysis maupun Finding.');
+    ys.value = String(d.selectedYear);
+
+    const ms = $('month'); ms.innerHTML = '';
+    (d.months || []).forEach(function (m) {
+      let label = m.name;
+      if (!m.hasData && !m.hasFinding) label += ' (belum ada)';
+      else if (!m.hasData) label += ' (data belum ada)';
+      else if (!m.hasFinding) label += ' (file Finding belum ada)';
+      ms.appendChild(opt(m.value, label));
+    });
+    ms.value = String(d.selectedMonth);
+
+    allStores = d.stores || [];
+    unmatched = d.unmatchedHandle || [];
+    selected = {};
+
+    availableSheets = (d.availableSheets && d.availableSheets.length)
+      ? d.availableSheets.slice()
+      : FALLBACK_SHEETS.slice();
+    const nextSelectedSheets = {};
+    availableSheets.forEach(function (sh) {
+      if (selectedSheets[sh]) nextSelectedSheets[sh] = true;
+    });
+    selectedSheets = nextSelectedSheets;
+    renderLockSheets();
+
+    initQuickAdjustOptions(d.selectedYear, d.selectedMonth, allStores);
+
+    syncNotices();
+    setDefaultDateRange();
+    renderStores();
+    renderUnmatched();
+    updateSummary();
+  }
+
+  function opt(v, t) { const o = document.createElement('option'); o.value = v; o.textContent = t; return o; }
+
+  /* ---------- Quick Adjust (Tab 5) ---------- */
+  function setupQuickAdjustPaste() {
+    document.addEventListener('paste', function (e) {
+      if (activeTab !== 'ADJUST') return;
+      const items = (e.clipboardData || e.originalEvent.clipboardData || {}).items || [];
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type.indexOf('image') !== -1) {
+          const reader = new FileReader();
+          reader.onload = function (ev) {
+            adjImageBase64 = ev.target.result;
+            $('adjPreviewImg').src = adjImageBase64;
+            $('adjPreviewWrap').hidden = false;
+            $('adjPasteBox').hidden = true;
+          };
+          reader.readAsDataURL(items[i].getAsFile());
+          e.preventDefault();
+          break;
+        }
+      }
+    });
+  }
+
+  function clearAdjImage() {
+    adjImageBase64 = '';
+    $('adjPreviewImg').src = '';
+    $('adjPreviewWrap').hidden = true;
+    $('adjPasteBox').hidden = false;
+  }
+
+  function updateAdjStoreRegionBadge() {
+    const val = $('adjStore').value.trim().toUpperCase();
+    const badge = $('adjStoreRegionBadge');
+    const found = allStores.find(function (s) { return s.name.toUpperCase() === val; });
+    if (found && found.region) {
+      badge.textContent = 'Tujuan: ' + found.region;
+      badge.className = 'region-pill ' + (found.region === 'REGION 1' ? 'r1' : 'r2');
+      badge.hidden = false;
+    } else if (val) {
+      badge.textContent = 'Store belum terpetakan di STORE HANDLE';
+      badge.className = 'region-pill';
+      badge.hidden = false;
+    } else {
+      badge.hidden = true;
+    }
+  }
+
+  function initQuickAdjustOptions(year, month, stores) {
+    $('adjDateConfirm').value = new Date().getDate();
+    const days = new Date(Number(year), Number(month), 0).getDate();
+    $('adjDataDate').max = days;
+    $('adjDateConfirm').max = days;
+
+    const storeNames = (stores || []).map(function (s) { return s.name; });
+    if (qaCombos.comboStore) qaCombos.comboStore.setOptions(storeNames);
+    updateAdjStoreRegionBadge();
+
+    google.script.run.withSuccessHandler(function (meta) {
+      const sheetList = meta.findingSheetList || [];
+      const klasList = meta.klasifikasiList || [];
+      const itemList = meta.itemList || [];
+      const fuList = meta.followUpList || ['Adjusment', 'On Time', 'Over Due', 'Follow Up'];
+
+      if (qaCombos.comboSheet) {
+        const curSheet = $('adjFindingSheet').value.trim();
+        const defSheet = sheetList.indexOf(curSheet) > -1 ? curSheet : (sheetList.indexOf('Process - Management') > -1 ? 'Process - Management' : (sheetList[0] || ''));
+        qaCombos.comboSheet.setOptions(sheetList, defSheet);
+      }
+      if (qaCombos.comboKlasifikasi) {
+        const uomDefault = klasList.find(function (v) { return v.toLowerCase().indexOf('uom') > -1; }) || klasList[0] || '';
+        qaCombos.comboKlasifikasi.setOptions(klasList, uomDefault);
+      }
+      if (qaCombos.comboItem) {
+        qaCombos.comboItem.setOptions(itemList);
+      }
+      if (qaCombos.comboFollowUp) {
+        const curFu = $('adjFollowUp').value.trim();
+        const defFu = fuList.indexOf(curFu) > -1 ? curFu : (fuList.indexOf('Adjusment') > -1 ? 'Adjusment' : (fuList[0] || 'Adjusment'));
+        qaCombos.comboFollowUp.setOptions(fuList, defFu);
+      }
+    }).getQuickAdjustDropdowns(year, month);
+  }
+
+  function submitQuickAdjust() {
+    hideMessages();
+    $('banner').hidden = true;
+
+    const payload = {
+      year: $('year').value,
+      month: $('month').value,
+      store: $('adjStore').value,
+      dataDate: $('adjDataDate').value,
+      dateConfirm: $('adjDateConfirm').value,
+      findingSheet: $('adjFindingSheet').value,
+      item: $('adjItem').value,
+      klasifikasi: $('adjKlasifikasi').value,
+      status: $('adjStatus').value,
+      followUp: $('adjFollowUp').value,
+      targetSheet: 'AUTO',
+      imageBase64: adjImageBase64,
+      autoMarkStoreSheet: $('adjMarkStore').checked
+    };
+
+    if (!payload.store.trim()) { showError('Nama Store wajib diisi.'); return; }
+    if (!payload.dataDate) { showError('Data Date wajib diisi.'); return; }
+    if (!payload.item.trim()) { showError('Nama Item wajib diisi.'); return; }
+
+    running = true;
+    const btn = $('btnRunQuickAdjust');
+    btn.disabled = true;
+    btn.textContent = '⏳ Mengunggah & Menyimpan...';
+    startLoader('Menyimpan Quick Adjust...', 'Mengunggah evidence & menulis ke Master Finding');
+
+    google.script.run
+      .withSuccessHandler(function (r) {
+        running = false;
+        btn.disabled = false;
+        btn.textContent = '🚀 Kirim ke Master Finding';
+        clearAdjImage();
+        if (qaCombos.comboItem) qaCombos.comboItem.setValue('');
+        else $('adjItem').value = '';
+        endLoader(function () {
+          showResult(Object.assign({ mode: 'ADJUST' }, r));
+        });
+      })
+      .withFailureHandler(function (e) {
+        abortLoader();
+        running = false;
+        btn.disabled = false;
+        btn.textContent = '🚀 Kirim ke Master Finding';
+        showError(errMsg(e));
+      })
+      .runQuickAdjustFromSidebar(payload);
+  }
+
+  /* ---------- Lock sheets ---------- */
+  function renderLockSheets() {
+    const box = $('lockSheetList');
+    box.innerHTML = '';
+    availableSheets.forEach(function (shName) {
+      const lbl = document.createElement('label');
+      lbl.className = 'opt chk';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = !!selectedSheets[shName];
+      cb.addEventListener('change', function () {
+        if (cb.checked) selectedSheets[shName] = true;
+        else delete selectedSheets[shName];
+        updateSummary();
+      });
+      const sp = document.createElement('span');
+      const b = document.createElement('b');
+      b.textContent = shName;
+      sp.appendChild(b);
+      lbl.append(cb, sp);
+      box.appendChild(lbl);
+    });
+  }
+
+  function setAllLockSheets(checkAll) {
+    selectedSheets = {};
+    if (checkAll) {
+      availableSheets.forEach(function (sh) { selectedSheets[sh] = true; });
+    }
+    renderLockSheets();
+    updateSummary();
+  }
+
+  /* ---------- Dates ---------- */
+  function daysInMonth() { return new Date(Number($('year').value), Number($('month').value), 0).getDate(); }
+  function isCurrentPeriod() {
+    const n = new Date();
+    return Number($('year').value) === n.getFullYear() && Number($('month').value) === n.getMonth() + 1;
+  }
+  function yesterday() { return Math.max(1, new Date().getDate() - 1); }
+  function setDays(a, b) { $('startDay').value = a; $('endDay').value = b; updateSummary(); }
+  function setDefaultDateRange() {
+    const days = daysInMonth();
+    $('startDay').max = days; $('endDay').max = days;
+    if (isCurrentPeriod()) setDays(yesterday(), yesterday()); else setDays(1, days);
+    $('qYesterday').disabled = !isCurrentPeriod();
+  }
+
+  /* ---------- Stores ---------- */
+  function showSkeleton() {
+    const box = $('stores'); box.innerHTML = '';
+    for (let i = 0; i < 8; i++) { const s = document.createElement('div'); s.className = 'skeleton'; box.appendChild(s); }
+  }
+
+  function renderStores() {
+    const q = $('search').value.trim().toUpperCase();
+    const box = $('stores'); box.innerHTML = '';
+    const r1Count = allStores.filter(function (s) { return s.region === 'REGION 1'; }).length;
+    const r2Count = allStores.filter(function (s) { return s.region === 'REGION 2'; }).length;
+
+    $('cAll').textContent = allStores.length;
+    $('cR1').textContent = r1Count;
+    $('cR2').textContent = r2Count;
+
+    const hasRegions = (r1Count > 0 || r2Count > 0);
+    document.querySelector('[data-filter="REGION 1"]').hidden = !hasRegions;
+    document.querySelector('[data-filter="REGION 2"]').hidden = !hasRegions;
+
+    const list = allStores.filter(function (s) { return s.name.toUpperCase().indexOf(q) > -1; });
+    if (!list.length) {
+      const e = document.createElement('div'); e.className = 'empty';
+      e.textContent = allStores.length ? 'Tidak ada store yang cocok dengan pencarian.' : emptyMsg;
+      box.appendChild(e); return;
+    }
+
+    const isRecap = (activeTab === 'RECAP' || activeTab === 'STATUS');
+    list.forEach(function (st) {
+      const tile = document.createElement('label');
+      tile.className = 'tile ' + (st.region === 'REGION 1' ? 'r1' : st.region === 'REGION 2' ? 'r2' : 'r0') + (selected[st.name] ? ' on' : '');
+      tile.title = st.fileName || st.name;
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!selected[st.name];
+      cb.addEventListener('change', function () {
+        if (cb.checked) { selected[st.name] = true; tile.classList.add('on'); }
+        else { delete selected[st.name]; tile.classList.remove('on'); }
+        updateSummary();
+      });
+      const n = document.createElement('span'); n.className = 't-name'; n.textContent = st.name;
+      tile.append(cb, n);
+
+      if (st.region === 'REGION 1' || st.region === 'REGION 2' || isRecap) {
+        const m = document.createElement('span'); m.className = 't-meta';
+        m.textContent = st.region === 'REGION 1' ? 'Region 1' : st.region === 'REGION 2' ? 'Region 2' : 'Belum ada di STORE HANDLE';
+        tile.appendChild(m);
+      }
+
+      box.appendChild(tile);
+    });
+  }
+
+  function selectByFilter(mode) {
+    selected = {};
+    if (mode !== 'NONE') allStores.forEach(function (s) { if (mode === 'ALL' || s.region === mode) selected[s.name] = true; });
+    renderStores(); updateSummary();
+  }
+
+  function renderUnmatched() {
+    const d = $('unmatched');
+    if (activeTab !== 'RECAP' || !unmatched.length || !allStores.length) { d.hidden = true; return; }
+    d.hidden = false;
+    $('unmatchedSum').textContent = unmatched.length + ' store di STORE HANDLE belum punya file Data Analysis bulan ini';
+    const ul = $('unmatchedList'); ul.innerHTML = '';
+    unmatched.forEach(function (n) { const li = document.createElement('li'); li.textContent = n; ul.appendChild(li); });
+  }
+
+  /* ---------- Summary ---------- */
+  function currentValue(name) { const el = document.querySelector('input[name=' + name + ']:checked'); return el ? el.value : ''; }
+
+  function updateSummary() {
+    if (activeTab === 'ADJUST') return;
+    const names = Object.keys(selected);
+    const n = names.length;
+    const sheetNames = Object.keys(selectedSheets);
+    const shCount = sheetNames.length;
+
+    $('countNum').textContent = n;
+    const a = $('startDay').value, b = $('endDay').value;
+    const mName = $('month').selectedOptions.length ? $('month').selectedOptions[0].textContent.replace(/\s*\(.*\)$/, '') : '';
+    const isRecap = (activeTab === 'RECAP');
+    const isFinding = (activeTab === 'FINDING');
+    const isStatus = (activeTab === 'STATUS');
+    const isLock = (activeTab === 'LOCK');
+    const lockAction = currentValue('lockAction') || 'LOCK';
+
+    if (isLock) {
+      if (!n && !shCount) $('sumMain').textContent = 'Pilih sheet & store dulu';
+      else if (!shCount) $('sumMain').textContent = n + ' store dipilih · Pilih minimal 1 sheet';
+      else if (!n) $('sumMain').textContent = shCount + ' sheet dipilih · Pilih store dulu';
+      else $('sumMain').textContent = n + ' store · ' + shCount + ' sheet dipilih';
+
+      const actLabel = (lockAction === 'LOCK') ? 'Lock' : 'Unlock';
+      $('sumSub').textContent = 'Auto Lock (' + actLabel + ') · Tanggal ' + a + (a === b ? '' : ' sampai ' + b) + ' · ' + mName + ' ' + $('year').value;
+    } else {
+      $('sumMain').textContent = n ? n + ' store dipilih' : 'Pilih store dulu';
+      $('sumSub').textContent = (isFinding ? 'Auto Finding · ' : isStatus ? 'Auto Update Status · ' : 'Auto Recap · ') + 'Tanggal ' + a + (a === b ? '' : ' sampai ' + b) + ' · ' + mName + ' ' + $('year').value;
+    }
+
+    const note = $('regionNote');
+    if (isRecap && !isStatus && currentValue('targetSheet') === 'AUTO') {
+      const noRegion = names.filter(function (nm) {
+        const s = allStores.find(function (x) { return x.name === nm; });
+        return s && !s.region;
+      });
+      if (noRegion.length) {
+        note.textContent = noRegion.length + ' store terpilih belum ada di STORE HANDLE, jadi dilewati pada mode Otomatis. Pilih Region 1 atau Region 2, atau tambahkan store ke STORE HANDLE.';
+        note.hidden = false;
+      } else {
+        note.hidden = true;
+      }
+    } else {
+      note.hidden = true;
+    }
+
+    if (!running) {
+      if (isLock) {
+        $('btnRun').disabled = (n === 0 || shCount === 0);
+      } else if (isFinding) {
+        $('btnRun').disabled = (n === 0);
+      } else if (isStatus) {
+        $('btnRun').disabled = !(current && current.findingFileId) || n === 0;
+      } else {
+        $('btnRun').disabled = !(current && current.findingFileId) || n === 0;
+      }
+    }
+  }
+
+  /* ---------- Run ---------- */
+  function handleRunClick() {
+    if (activeTab === 'FINDING') runHighlight();
+    else if (activeTab === 'LOCK') runLock();
+    else if (activeTab === 'STATUS') runStatus();
+    else runFinding();
+  }
+
+  function validateInputs(names) {
+    if (!names.length) { showError('Pilih minimal 1 store.'); return false; }
+    const a = Number($('startDay').value), b = Number($('endDay').value);
+    if (!(a >= 1) || !(b >= a) || b > daysInMonth()) {
+      showError('Rentang tanggal tidak valid. Bulan ini punya ' + daysInMonth() + ' hari.');
+      return false;
+    }
+    return true;
+  }
+
+  function runFinding() {
+    hideMessages();
+    $('banner').hidden = true;
+    const names = Object.keys(selected);
+    if (!validateInputs(names)) return;
+
+    const payload = {
+      year: $('year').value, month: $('month').value, selectedStores: names,
+      startDay: $('startDay').value, endDay: $('endDay').value,
+      targetMode: currentValue('targetMode'), targetSheet: currentValue('targetSheet')
+    };
+
+    running = true;
+    const btn = $('btnRun'); btn.disabled = true;
+    btn.innerHTML = ''; const sp = document.createElement('span'); sp.className = 'spin';
+    btn.append(sp, document.createTextNode('Memindai ' + names.length + ' store'));
+    startLoader('Menulis finding...', 'Memindai ' + names.length + ' store, mohon tunggu');
+    google.script.run
+      .withSuccessHandler(function (r) { finish(); endLoader(function () { showResult(Object.assign({mode: 'RECAP'}, r)); }); })
+      .withFailureHandler(function (e) { abortLoader(); finish(); showError(errMsg(e)); })
+      .runAutoFindingFromSidebar(payload);
+  }
+
+  function runHighlight() {
+    hideMessages();
+    $('banner').hidden = true;
+    const names = Object.keys(selected);
+    if (!validateInputs(names)) return;
+
+    const payload = {
+      year: $('year').value, month: $('month').value, selectedStores: names,
+      startDay: $('startDay').value, endDay: $('endDay').value,
+      targetMode: currentValue('targetMode')
+    };
+
+    running = true;
+    const btn = $('btnRun'); btn.disabled = true;
+    btn.innerHTML = ''; const sp = document.createElement('span'); sp.className = 'spin';
+    btn.append(sp, document.createTextNode('Menyorot ' + names.length + ' store'));
+    startLoader('Menyorot temuan...', 'Memindai ' + names.length + ' store, mohon tunggu');
+    google.script.run
+      .withSuccessHandler(function (r) { finish(); endLoader(function () { showResult(Object.assign({mode: 'FINDING'}, r)); }); })
+      .withFailureHandler(function (e) { abortLoader(); finish(); showError(errMsg(e)); })
+      .runAutoHighlightFromSidebar(payload);
+  }
+
+  function runStatus() {
+    hideMessages();
+    $('banner').hidden = true;
+    const names = Object.keys(selected);
+    if (!validateInputs(names)) return;
+
+    const payload = {
+      year: $('year').value, month: $('month').value, selectedStores: names,
+      startDay: $('startDay').value, endDay: $('endDay').value,
+      targetMode: currentValue('targetMode')
+    };
+
+    running = true;
+    const btn = $('btnRun'); btn.disabled = true;
+    btn.innerHTML = ''; const sp = document.createElement('span'); sp.className = 'spin';
+    btn.append(sp, document.createTextNode('Memperbarui ' + names.length + ' store'));
+    startLoader('Memperbarui status...', 'Membandingkan ' + names.length + ' store, mohon tunggu');
+    google.script.run
+      .withSuccessHandler(function (r) { finish(); endLoader(function () { showResult(Object.assign({mode: 'STATUS'}, r)); }); })
+      .withFailureHandler(function (e) { abortLoader(); finish(); showError(errMsg(e)); })
+      .runAutoUpdateStatusFromSidebar(payload);
+  }
+
+  function runLock() {
+    hideMessages();
+    $('banner').hidden = true;
+    const names = Object.keys(selected);
+    const sheets = Object.keys(selectedSheets);
+    if (!sheets.length) { showError('Pilih minimal 1 sheet Data Analysis.'); return; }
+    if (!validateInputs(names)) return;
+
+    const lockAction = currentValue('lockAction') || 'LOCK';
+    const isLocking = (lockAction === 'LOCK');
+
+    const payload = {
+      year: $('year').value, month: $('month').value,
+      selectedStores: names, selectedSheets: sheets,
+      startDay: $('startDay').value, endDay: $('endDay').value,
+      lockAction: lockAction
+    };
+
+    running = true;
+    const btn = $('btnRun'); btn.disabled = true;
+    btn.innerHTML = ''; const sp = document.createElement('span'); sp.className = 'spin';
+    btn.append(sp, document.createTextNode((isLocking ? 'Mengunci ' : 'Membuka ') + names.length + ' store'));
+    startLoader(
+      isLocking ? 'Mengunci sheet...' : 'Membuka kunci sheet...',
+      'Memproses ' + names.length + ' store, mohon tunggu'
+    );
+    google.script.run
+      .withSuccessHandler(function (r) { finish(); endLoader(function () { showResult(Object.assign({mode: 'LOCK'}, r)); }); })
+      .withFailureHandler(function (e) { abortLoader(); finish(); showError(errMsg(e)); })
+      .runAutoLockFromSidebar(payload);
+  }
+
+  function finish() {
+    running = false;
+    syncTabUI();
+    updateSummary();
+  }
+
+  /* ---------- Loader (gelas terisi jus) ---------- */
+  const GLASS_TOP = 28, GLASS_BOTTOM = 160;
+  let loaderRaf = 0, loaderP = 0, loaderDone = false, loaderCb = null;
+
+  function setJuice(p) {
+    const y = GLASS_BOTTOM - p * (GLASS_BOTTOM - GLASS_TOP + 6);
+    $('juice').setAttribute('transform', 'translate(0,' + y.toFixed(1) + ')');
+    $('lPct').textContent = Math.round(p * 100) + '%';
+  }
+
+  function startLoader(title, sub) {
+    cancelAnimationFrame(loaderRaf);
+    loaderP = 0; loaderDone = false; loaderCb = null;
+    $('lTitle').textContent = title; $('lSub').textContent = sub;
+    setJuice(0);
+    $('loader').hidden = false;
+    let last = performance.now();
+    (function tick(now) {
+      const dt = Math.min(64, now - last); last = now;
+      if (loaderDone) {
+        loaderP = Math.min(1, loaderP + dt / 700);
+        setJuice(loaderP);
+        if (loaderP >= 1) {
+          const cb = loaderCb; loaderCb = null;
+          setTimeout(function () { $('loader').hidden = true; if (cb) cb(); }, 450);
+          return;
+        }
+      } else {
+        loaderP += (0.92 - loaderP) * dt * 0.0006;
+        setJuice(loaderP);
+      }
+      loaderRaf = requestAnimationFrame(tick);
+    })(last);
+  }
+
+  function endLoader(cb) {
+    if ($('loader').hidden) { if (cb) cb(); return; }
+    loaderCb = cb; loaderDone = true;
+  }
+
+  function abortLoader() {
+    cancelAnimationFrame(loaderRaf);
+    loaderDone = false; loaderCb = null;
+    $('loader').hidden = true;
+  }
+
+  /* ---------- Result ---------- */
+  function showResult(r) {
+    lastResult = r;
+    if (r.mode === 'ADJUST') {
+      $('bannerText').textContent = 'Finding adjust tersimpan ke ' + r.region + ' baris ' + r.row + ' (' + r.store + ' — ' + r.item + ')';
+    } else if (r.mode === 'STATUS') {
+      const tc = r.totalChanged || 0;
+      $('bannerText').textContent = tc
+        ? tc + ' status diperbarui (' + r.month + ' ' + r.year + ')'
+        : 'Pemeriksaan selesai, tidak ada status yang berubah (' + r.month + ' ' + r.year + ')';
+    } else if (r.mode === 'FINDING') {
+      const totalCells = r.totalCells || 0;
+      $('bannerText').textContent = totalCells
+        ? totalCells + ' sel temuan di-highlight #ea4335 (' + r.month + ' ' + r.year + ')'
+        : 'Pemindaian selesai, tidak ada temuan untuk di-highlight (' + r.month + ' ' + r.year + ')';
+    } else if (r.mode === 'LOCK') {
+      const isLocking = (r.lockAction === 'LOCK');
+      const cnt = r.rangesAffected || 0;
+      $('bannerText').textContent = cnt
+        ? cnt + ' rentang tanggal berhasil ' + (isLocking ? 'dikunci' : 'dibuka kuncinya') + ' (' + r.month + ' ' + r.year + ')'
+        : 'Selesai, tidak ada rentang kunci ARFI yang ' + (isLocking ? 'ditambahkan' : 'ditemukan untuk dibuka');
+    } else {
+      const total = (r.region1Added || 0) + (r.region2Added || 0);
+      $('bannerText').textContent = total
+        ? total + ' temuan baru ditulis (' + r.month + ' ' + r.year + ')'
+        : 'Pemindaian selesai, tidak ada temuan baru (' + r.month + ' ' + r.year + ')';
+    }
+    $('banner').hidden = false;
+    openDialog(r, true);
+  }
+
+  function openDialog(r, celebrate) {
+    const isAdjust = (r.mode === 'ADJUST');
+    const isFinding = (r.mode === 'FINDING');
+    const isStatus = (r.mode === 'STATUS');
+    const isLock = (r.mode === 'LOCK');
+    const hasWarn = r.missingFiles && r.missingFiles.length;
+    const badge = $('dBadge');
+    const open = $('dOpen');
+    const statsGrid = $('dStats');
+    const stat3Box = $('dStat3Box');
+    const notes = $('dNotes'); notes.innerHTML = '';
+
+    if (isAdjust) {
+      badge.className = 'badge';
+      $('dTitle').textContent = 'Finding Adjust Tersimpan';
+      $('dSub').textContent = r.store + ' · ' + r.item + ' · ' + (r.findingFileName || '');
+
+      statsGrid.classList.remove('cols4');
+      stat3Box.hidden = true;
+      $('dStat0').textContent = r.region;
+      $('dStat0Lbl').textContent = 'Sheet tujuan';
+      $('dStat1').textContent = r.row;
+      $('dStat1Lbl').textContent = 'Nomor baris';
+      $('dStat2').textContent = r.evidenceUrl ? 'OK' : '-';
+      $('dStat2Lbl').textContent = 'Link Evidence';
+
+      const detailItems = [];
+      if (r.evidenceUrl) detailItems.push('Evidence: ' + r.evidenceUrl);
+      if (r.storeMarkNote) detailItems.push(r.storeMarkNote);
+      if (detailItems.length) {
+        notes.appendChild(detailBlock('Detail penyimpanan', detailItems, true));
+      }
+
+      if (r.findingFileId) {
+        open.href = 'https://docs.google.com/spreadsheets/d/' + r.findingFileId + '/edit';
+        open.hidden = false;
+      } else {
+        open.hidden = true;
+      }
+
+      const box = $('confetti'); box.innerHTML = '';
+      if (celebrate) confetti(box);
+    } else if (isStatus) {
+      const tc = r.totalChanged || 0;
+      badge.className = 'badge' + (tc === 0 ? ' info' : (hasWarn ? ' note' : ''));
+      $('dTitle').textContent = tc > 0 ? tc + ' status berhasil diperbarui' : 'Tidak ada status yang berubah';
+      $('dSub').textContent = r.month + ' ' + r.year + ' · tanggal ' + r.startDay + (r.startDay === r.endDay ? '' : ' sampai ' + r.endDay) + ' · ' + (r.checkedRows || 0) + ' baris diperiksa';
+
+      statsGrid.classList.add('cols4');
+      stat3Box.hidden = false;
+      $('dStat0').textContent = r.toNotClear || 0;
+      $('dStat0Lbl').textContent = 'Not Clear';
+      $('dStat1').textContent = r.toClearOnTime || 0;
+      $('dStat1Lbl').textContent = 'Clear · On Time';
+      $('dStat2').textContent = r.toClearOverdue || 0;
+      $('dStat2Lbl').textContent = 'Clear · Over Due';
+      $('dStat3').textContent = r.unchanged || 0;
+      $('dStat3Lbl').textContent = 'Tetap Not Clear';
+
+      if (hasWarn) {
+        const d = detailBlock('Perlu diperiksa (' + r.missingFiles.length + ')', r.missingFiles, true);
+        d.className = 'warnbox';
+        notes.appendChild(d);
+      }
+      if (r.storeDetails && r.storeDetails.length) {
+        notes.appendChild(detailBlock('Rincian per store (' + r.storeDetails.length + ')', r.storeDetails, true));
+      }
+
+      if (current && current.findingFileId) {
+        open.href = 'https://docs.google.com/spreadsheets/d/' + current.findingFileId + '/edit';
+        open.hidden = false;
+      } else {
+        open.hidden = true;
+      }
+      const box = $('confetti'); box.innerHTML = '';
+      if (celebrate && tc > 0) confetti(box);
+    } else if (isLock) {
+      const isLocking = (r.lockAction === 'LOCK');
+      const cnt = r.rangesAffected || 0;
+      badge.className = 'badge' + (cnt === 0 ? ' info' : (hasWarn ? ' note' : ''));
+      $('dTitle').textContent = cnt > 0
+        ? (isLocking ? cnt + ' rentang berhasil dikunci' : cnt + ' rentang berhasil dibuka')
+        : (isLocking ? 'Tidak ada rentang dikunci' : 'Tidak ada kunci ARFI ditemukan');
+      $('dSub').textContent = r.month + ' ' + r.year + ' · tanggal ' + r.startDay + (r.startDay === r.endDay ? '' : ' sampai ' + r.endDay) + ' · Mode ' + (isLocking ? 'Lock' : 'Unlock');
+
+      statsGrid.classList.remove('cols4');
+      stat3Box.hidden = true;
+      $('dStat0').textContent = r.processedCount + '/' + r.selectedCount;
+      $('dStat0Lbl').textContent = 'Store diproses';
+      $('dStat1').textContent = r.sheetsAffected || 0;
+      $('dStat1Lbl').textContent = 'Sheet diproses';
+      $('dStat2').textContent = cnt;
+      $('dStat2Lbl').textContent = isLocking ? 'Rentang dikunci' : 'Rentang dibuka';
+
+      if (hasWarn) {
+        const d = detailBlock('Perlu diperiksa (' + r.missingFiles.length + ')', r.missingFiles, true);
+        d.className = 'warnbox';
+        notes.appendChild(d);
+      }
+      if (r.storeDetails && r.storeDetails.length) {
+        notes.appendChild(detailBlock('Rincian per store (' + r.storeDetails.length + ')', r.storeDetails, true));
+      }
+
+      open.hidden = true;
+      const box = $('confetti'); box.innerHTML = '';
+      if (celebrate && cnt > 0) confetti(box);
+    } else if (isFinding) {
+      const totalCells = r.totalCells || 0;
+      badge.className = 'badge' + (totalCells === 0 ? ' info' : (hasWarn ? ' note' : ''));
+      $('dTitle').textContent = totalCells > 0 ? totalCells + ' sel berhasil di-highlight' : 'Tidak ada temuan baru';
+      $('dSub').textContent = r.month + ' ' + r.year + ' · tanggal ' + r.startDay + (r.startDay === r.endDay ? '' : ' sampai ' + r.endDay) + ' · Warna #ea4335';
+
+      statsGrid.classList.add('cols4');
+      stat3Box.hidden = false;
+      $('dStat0').textContent = r.processedCount + '/' + r.selectedCount;
+      $('dStat0Lbl').textContent = 'Store dipindai';
+      $('dStat1').textContent = r.varianceCells || 0;
+      $('dStat1Lbl').textContent = 'Sel Variance';
+      $('dStat2').textContent = r.penyusutanCells || 0;
+      $('dStat2Lbl').textContent = 'Sel Penyusutan';
+      $('dStat3').textContent = r.kitchenCells || 0;
+      $('dStat3Lbl').textContent = 'Sel Kitchen SO';
+
+      if (hasWarn) {
+        const d = detailBlock('Perlu diperiksa (' + r.missingFiles.length + ')', r.missingFiles, true);
+        d.className = 'warnbox';
+        notes.appendChild(d);
+      }
+      if (r.storeDetails && r.storeDetails.length) {
+        notes.appendChild(detailBlock('Rincian per store (' + r.storeDetails.length + ')', r.storeDetails, true));
+      }
+      if (r.newArrivalNotes && r.newArrivalNotes.length) {
+        notes.appendChild(detailBlock('Indikasi barang baru, tidak di-highlight (' + r.newArrivalNotes.length + ')', r.newArrivalNotes, false));
+      }
+
+      open.hidden = true;
+      const box = $('confetti'); box.innerHTML = '';
+      if (celebrate && totalCells > 0) confetti(box);
+    } else {
+      const total = (r.region1Added || 0) + (r.region2Added || 0);
+      badge.className = 'badge' + (total === 0 ? ' info' : (hasWarn ? ' note' : ''));
+      $('dTitle').textContent = total > 0 ? total + ' temuan berhasil ditulis' : 'Tidak ada temuan baru';
+      const tgt = r.targetSheet === 'AUTO' ? 'Otomatis sesuai STORE HANDLE' : r.targetSheet;
+      $('dSub').textContent = r.month + ' ' + r.year + ' · tanggal ' + r.startDay + (r.startDay === r.endDay ? '' : ' sampai ' + r.endDay) + ' · ' + tgt;
+
+      statsGrid.classList.remove('cols4');
+      stat3Box.hidden = true;
+      $('dStat0').textContent = r.processedCount + '/' + r.selectedCount;
+      $('dStat0Lbl').textContent = 'Store dipindai';
+      $('dStat1').textContent = '+' + (r.region1Added || 0);
+      $('dStat1Lbl').textContent = 'Ke Region 1';
+      $('dStat2').textContent = '+' + (r.region2Added || 0);
+      $('dStat2Lbl').textContent = 'Ke Region 2';
+
+      if (hasWarn) {
+        const d = detailBlock('Perlu diperiksa (' + r.missingFiles.length + ')', r.missingFiles, true);
+        d.className = 'warnbox';
+        notes.appendChild(d);
+      }
+      if (r.newArrivalNotes && r.newArrivalNotes.length) {
+        notes.appendChild(detailBlock('Indikasi barang baru, tidak ditulis sebagai finding (' + r.newArrivalNotes.length + ')', r.newArrivalNotes, false));
+      }
+
+      if (current && current.findingFileId) {
+        open.href = 'https://docs.google.com/spreadsheets/d/' + current.findingFileId + '/edit';
+        open.hidden = false;
+      } else {
+        open.hidden = true;
+      }
+
+      const box = $('confetti'); box.innerHTML = '';
+      if (celebrate && total > 0) confetti(box);
+    }
+
+    $('overlay').hidden = false;
+    $('dClose').focus();
+  }
+
+  function closeDialog() { $('overlay').hidden = true; }
+
+  function confetti(box) {
+    const colors = ['#2563eb', '#22d3ee', '#7c3aed', '#0891b2', '#059669', '#facc15'];
+    for (let i = 0; i < 28; i++) {
+      const p = document.createElement('i');
+      p.style.left = (Math.random() * 100) + '%';
+      p.style.background = colors[i % colors.length];
+      p.style.animationDelay = (Math.random() * 0.5) + 's';
+      p.style.animationDuration = (1.8 + Math.random() * 1.2) + 's';
+      box.appendChild(p);
+    }
+  }
+
+  function detailBlock(title, items, open) {
+    const d = document.createElement('details'); d.open = !!open;
+    const s = document.createElement('summary'); s.textContent = title; d.appendChild(s);
+    const ul = document.createElement('ul');
+    items.forEach(function (t) { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
+    d.appendChild(ul); return d;
+  }
+
+  /* ---------- Messages ---------- */
+  function hideMessages() { $('notice').hidden = true; $('errorBox').hidden = true; }
+  function showNotice(msg) { $('notice').textContent = msg; $('notice').hidden = false; }
+  function showError(msg) { $('errorBox').textContent = 'Gagal: ' + msg; $('errorBox').hidden = false; $('errorBox').scrollIntoView({ block: 'nearest' }); }
+  function errMsg(e) { return (e && e.message) ? e.message : String(e); }
+</script>
+</body>
+</html>

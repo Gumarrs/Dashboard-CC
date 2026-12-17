@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RMD · Raw Material Diagnostic</title>
+  <style>
+:root{--bg:#fff;--surface:#fff;--text:#0a0a0a;--muted:#6b6b6b;--line:#e4e4e4;--accent:#e30613;--hover:#f6f6f6;color-scheme:light}
+:root[data-theme=dark]{--bg:#0e0e0e;--surface:#0e0e0e;--text:#f2f2f2;--muted:#999;--line:#2c2c2c;--accent:#ff4b4b;--hover:#1a1a1a;color-scheme:dark}
+*{box-sizing:border-box;font-family:"Helvetica Neue",Helvetica,Arial,sans-serif}
+body{margin:0;background:var(--bg);color:var(--text);padding:32px;-webkit-font-smoothing:antialiased}
+.container{max-width:1440px;margin:auto}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:16px;border-top:6px solid var(--text);padding:14px 0 28px}
+h1{margin:0;font-size:64px;line-height:.95;letter-spacing:-.045em}
+h1 span{color:var(--accent)}
+.subtitle{margin:8px 0 0;font-size:16px}
+.head-right{display:flex;gap:14px;align-items:center}
+.sync-badge{font-size:12px;color:var(--muted)}
+.tabs{display:flex;gap:28px;border-bottom:1px solid var(--line);margin-bottom:18px}
+select,input,button{font-size:14px;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:2px;padding:10px 13px}
+button{cursor:pointer}
+button:hover{border-color:var(--text)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tab-btn{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:10px 0;color:var(--muted)}
+.tab-btn.active{color:var(--text);border-color:var(--accent);font-weight:700}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+input[type=text]{flex:1;min-width:220px}
+.btn-primary{background:var(--text);border-color:var(--text);color:var(--bg)}
+.panel{margin-bottom:24px}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:24px;margin-bottom:24px}
+.card{border-top:2px solid var(--text);padding-top:8px}
+.label{font-size:13px}
+.value{font-size:48px;font-weight:700;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.card.err .value,.card.warn .value{color:var(--accent)}
+.table-wrap{overflow:auto;max-height:70vh;border-top:2px solid var(--text)}
+table{width:100%;border-collapse:collapse;min-width:1020px;font-size:13px}
+th,td{padding:12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+th{position:sticky;top:0;background:var(--bg);font-size:12px;font-weight:700;border-bottom-color:var(--text)}
+tbody tr:hover{background:var(--hover)}
+#auditTable td:nth-child(n+4):nth-child(-n+6),#historyTable td:nth-child(n+5):nth-child(-n+7){font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}
+.badge{display:block;font-size:12px;margin-bottom:2px}
+.badge-ok{color:var(--muted)}.badge-err{color:var(--accent)}
+.loading-box{padding:48px 0;color:var(--muted)}
+.hidden{display:none!important}
+@media(max-width:640px){body{padding:16px}h1{font-size:44px}.cards{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>RMD<span>.</span></h1>
+        <p class="subtitle">Raw Material Diagnostic</p>
+      </div>
+      <div class="head-right"><div class="sync-badge" id="syncInfo">Menghubungkan...</div><button id="themeBtn" onclick="toggleTheme()">Dark mode</button></div>
+    </header>
+
+    <div class="tabs">
+      <button class="tab-btn active" id="tabAuditBtn" onclick="switchTab('audit')">Pengecekan Per Periode</button>
+      <button class="tab-btn" id="tabHistoryBtn" onclick="switchTab('history')">Cari Riwayat Lintas Periode</button>
+    </div>
+
+    <!-- VIEW 1: AUDIT PER PERIODE -->
+    <div id="viewAudit">
+      <div class="panel">
+        <div class="controls">
+          <label for="periodSelect"><strong>Periode:</strong></label>
+          <select id="periodSelect" onchange="loadPeriodData(false)"></select>
+
+          <select id="categoryFilter" onchange="renderTable()">
+            <option value="">Semua Kategori</option>
+          </select>
+
+          <select id="statusFilter" onchange="renderTable()">
+            <option value="all">Semua Status</option>
+            <option value="issue">Perlu Dicek / Kurang</option>
+            <option value="ok">Lengkap</option>
+          </select>
+
+          <input type="text" id="searchInput" placeholder="Cari Code, Nama Item, UOM, atau Supplier..." oninput="renderTable()">
+
+          <button class="btn-outline" onclick="exportCsv()">Export CSV</button>
+          <button class="btn-primary" onclick="loadPeriodData(true)">Sync Ulang</button>
+        </div>
+      </div>
+
+      <div class="cards">
+        <div class="card">
+          <div class="label">Total Item</div>
+          <div class="value" id="statTotal">0</div>
+        </div>
+        <div class="card ok">
+          <div class="label">Data Lengkap</div>
+          <div class="value" id="statOk">0</div>
+        </div>
+        <div class="card err">
+          <div class="label">Perlu Dicek</div>
+          <div class="value" id="statIncomplete">0</div>
+        </div>
+        <div class="card warn">
+          <div class="label">Code Duplikat</div>
+          <div class="value" id="statDuplicate">0</div>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <div id="loadingAudit" class="loading-box">Membaca file Excel master bahan baku...</div>
+        <table id="auditTable" class="hidden">
+          <thead>
+            <tr>
+              <th>Baris</th>
+              <th>Code</th>
+              <th>Nama Item</th>
+              <th>UOM</th>
+              <th>Isi</th>
+              <th>1 Dus Isi</th>
+              <th>Kategori</th>
+              <th>Harga Beli</th>
+              <th>Supplier</th>
+              <th>Status / Catatan</th>
+            </tr>
+          </thead>
+          <tbody id="auditBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- VIEW 2: RIWAYAT LINTAS PERIODE -->
+    <div id="viewHistory" class="hidden">
+      <div class="panel">
+        <div class="controls">
+          <input type="text" id="historyQuery" placeholder="Ketik Nama Item atau Code (contoh: Blueband, TASXL, MIE)..." onkeydown="if(event.key==='Enter') runHistorySearch()">
+          <button class="btn-primary" onclick="runHistorySearch()">Cari di Semua Periode</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <div id="loadingHistory" class="loading-box hidden">Mencari di seluruh tab periode...</div>
+        <div id="historyEmpty" class="loading-box">Masukkan Nama Item atau Code lalu klik tombol cari untuk melihat riwayat perubahan antar periode.</div>
+        <table id="historyTable" class="hidden">
+          <thead>
+            <tr>
+              <th>Periode</th>
+              <th>Baris</th>
+              <th>Code</th>
+              <th>Nama Item</th>
+              <th>UOM</th>
+              <th>Isi</th>
+              <th>1 Dus Isi</th>
+              <th>Kategori</th>
+              <th>Harga Beli</th>
+              <th>Supplier</th>
+            </tr>
+          </thead>
+          <tbody id="historyBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function setTheme(t) {
+      document.documentElement.dataset.theme = t;
+      document.getElementById('themeBtn').textContent = t === 'dark' ? 'Light mode' : 'Dark mode';
+    }
+    function toggleTheme() {
+      const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      setTheme(t);
+      try { localStorage.setItem('rmdTheme', t); } catch (e) {}
+    }
+    let theme = null;
+    try { theme = localStorage.getItem('rmdTheme'); } catch (e) {}
+    setTheme(theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+    let allRows = [];
+    let filteredRows = [];
+    const KEY = 'masterBB';
+    let store = { ver: '', periods: [], data: {}, lastSync: {} };
+    let complete = false;
+    const $ = id => document.getElementById(id);
+
+    function server(ok, fn, arg) {
+      google.script.run.withSuccessHandler(ok).withFailureHandler(handleError)[fn](arg);
+    }
+
+    window.onload = function () {
+      try {
+        const saved = JSON.parse(localStorage.getItem(KEY));
+        if (saved && saved.periods.length) { store = saved; fillPeriods(); }
+      } catch (e) {}
+      initDashboard(false);
+    };
+
+    function initDashboard(force) {
+      $('syncInfo').textContent = store.ver ? 'Memeriksa pembaruan...' : 'Menghubungkan...';
+      server(res => {
+        if (res.ver !== store.ver || force) {
+          store = { ver: res.ver, periods: res.periods, data: {}, lastSync: {} };
+          store.data[res.current] = res.rows;
+          store.lastSync[res.current] = res.lastSync;
+          complete = false;
+          fillPeriods();
+        }
+        $('syncInfo').textContent = 'Data per ' + res.lastSync + ' WIB';
+        if (!store.periods.every(p => store.data[p])) server(loadAll, 'getAllData');
+        else complete = true;
+      }, 'getStart', { ver: store.ver, force: force });
+    }
+
+    function loadAll(res) {
+      if (res.ver !== store.ver) return;
+      Object.assign(store.data, res.data);
+      complete = true;
+      try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {}
+      if (!$('loadingAudit').classList.contains('hidden')) loadPeriodData();
+      if (!$('loadingHistory').classList.contains('hidden')) runHistorySearch();
+    }
+
+    function fillPeriods() {
+      const select = $('periodSelect');
+      const old = select.value;
+      select.innerHTML = store.periods.map(p => `<option>${escapeHtml(p)}</option>`).join('');
+      select.value = store.periods.includes(old) ? old : store.periods[store.periods.length - 1];
+      loadPeriodData();
+    }
+
+    function loadPeriodData(force) {
+      if (force) return initDashboard(true);
+      const rows = store.data[$('periodSelect').value];
+      $('loadingAudit').classList.toggle('hidden', !!rows);
+      $('auditTable').classList.toggle('hidden', !rows);
+      if (!rows) { $('loadingAudit').textContent = 'Memuat data periode...'; return; }
+      allRows = rows;
+      $('statTotal').textContent = rows.length;
+      $('statOk').textContent = rows.filter(r => !r.issues.length).length;
+      $('statIncomplete').textContent = rows.filter(r => r.issues.length).length;
+      $('statDuplicate').textContent = rows.filter(r => r.issues.includes('Code duplikat')).length;
+      const cat = $('categoryFilter');
+      const prev = cat.value;
+      cat.innerHTML = '<option value="">Semua Kategori</option>' +
+        [...new Set(rows.map(r => r.kategori).filter(Boolean))].sort().map(c => `<option>${escapeHtml(c)}</option>`).join('');
+      cat.value = prev;
+      if (cat.selectedIndex < 0) cat.value = '';
+      renderTable();
+    }
+
+    function renderTable() {
+      const q = document.getElementById('searchInput').value.trim().toLowerCase();
+      const cat = document.getElementById('categoryFilter').value;
+      const status = document.getElementById('statusFilter').value;
+      const tbody = document.getElementById('auditBody');
+      filteredRows = allRows.filter(row => {
+        if (cat && row.kategori !== cat) return false;
+        if (status === 'issue' && row.issues.length === 0) return false;
+        if (status === 'ok' && row.issues.length > 0) return false;
+
+        if (!q) return true;
+        return (
+          row.code.toLowerCase().includes(q) ||
+          row.nama.toLowerCase().includes(q) ||
+          row.uom.toLowerCase().includes(q) ||
+          row.supplier.toLowerCase().includes(q)
+        );
+      });
+
+      if (filteredRows.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding:24px; color:#64748b;">Tidak ada data yang cocok dengan filter.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filteredRows.map(row => {
+        const statusHtml = row.issues.length === 0
+          ? '<span class="badge badge-ok">Lengkap</span>'
+          : row.issues.map(iss => `<span class="badge badge-err">${escapeHtml(iss)}</span>`).join('');
+
+        return `<tr>
+          <td>${row.baris}</td>
+          <td><strong>${escapeHtml(row.code || '-')}</strong></td>
+          <td>${escapeHtml(row.nama || '-')}</td>
+          <td>${escapeHtml(row.uom || '-')}</td>
+          <td>${escapeHtml(row.isi || '-')}</td>
+          <td>${escapeHtml(row.satuDusIsi || '-')}</td>
+          <td>${escapeHtml(row.kategori || '-')}</td>
+          <td>${escapeHtml(row.harga || '-')}</td>
+          <td>${escapeHtml(row.supplier || '-')}</td>
+          <td>${statusHtml}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    function switchTab(tab) {
+      const isAudit = tab === 'audit';
+      document.getElementById('viewAudit').classList.toggle('hidden', !isAudit);
+      document.getElementById('viewHistory').classList.toggle('hidden', isAudit);
+      document.getElementById('tabAuditBtn').classList.toggle('active', isAudit);
+      document.getElementById('tabHistoryBtn').classList.toggle('active', !isAudit);
+    }
+
+    function runHistorySearch() {
+      const q = document.getElementById('historyQuery').value.trim();
+      if (!q) return;
+
+      document.getElementById('historyEmpty').classList.add('hidden');
+      document.getElementById('historyTable').classList.add('hidden');
+      document.getElementById('loadingHistory').classList.remove('hidden');
+
+      if (!complete) return;
+      const k = q.toLowerCase();
+      const rows = store.periods.flatMap(p => store.data[p]
+        .filter(r => r.code.toLowerCase().includes(k) || r.nama.toLowerCase().includes(k))
+        .map(r => Object.assign({ periode: p }, r)));
+      showHistory(rows, q);
+    }
+
+    function showHistory(rows, q) {
+          document.getElementById('loadingHistory').classList.add('hidden');
+          const tbody = document.getElementById('historyBody');
+          tbody.innerHTML = '';
+
+          if (!rows || rows.length === 0) {
+            document.getElementById('historyEmpty').textContent = 'Item "' + q + '" tidak ditemukan di periode mana pun.';
+            document.getElementById('historyEmpty').classList.remove('hidden');
+            return;
+          }
+
+          rows.forEach(r => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+              <td><strong>${escapeHtml(r.periode)}</strong></td>
+              <td>${r.baris}</td>
+              <td>${escapeHtml(r.code || '-')}</td>
+              <td>${escapeHtml(r.nama || '-')}</td>
+              <td>${escapeHtml(r.uom || '-')}</td>
+              <td>${escapeHtml(r.isi || '-')}</td>
+              <td>${escapeHtml(r.satuDusIsi || '-')}</td>
+              <td>${escapeHtml(r.kategori || '-')}</td>
+              <td>${escapeHtml(r.harga || '-')}</td>
+              <td>${escapeHtml(r.supplier || '-')}</td>
+            `;
+            tbody.appendChild(tr);
+          });
+
+          document.getElementById('historyTable').classList.remove('hidden');
+    }
+
+    function exportCsv() {
+      if (!filteredRows.length) return;
+      const period = document.getElementById('periodSelect').value || 'data';
+      const header = ['Baris', 'Code', 'Nama Item', 'UOM', 'Isi', '1 Dus Isi', 'Kategori', 'Harga Beli', 'Supplier', 'Catatan'];
+      const lines = [header.join(',')];
+
+      filteredRows.forEach(r => {
+        const vals = [
+          r.baris, r.code, r.nama, r.uom, r.isi, r.satuDusIsi,
+          r.kategori, r.harga, r.supplier, r.issues.join('; ') || 'Lengkap'
+        ].map(v => `"${String(v).replace(/"/g, '""')}"`);
+        lines.push(vals.join(','));
+      });
+
+      const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Cek_Master_Bahan_Baku_${period}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function handleError(err) {
+      alert('Terjadi error: ' + (err && err.message ? err.message : err));
+      document.getElementById('loadingAudit').classList.add('hidden');
+      document.getElementById('loadingHistory').classList.add('hidden');
+    }
+  </script>
+</body>
+</html>
