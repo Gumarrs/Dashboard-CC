@@ -1,0 +1,60 @@
+<header class="cc-header">
+  <div class="cc-header-left">
+    <button type="button" class="cc-mobile-menu-btn" id="ccMobileMenuBtn" aria-label="Buka Menu">☰</button>
+    <button type="button" class="cc-search-bar" id="ccSearchTrigger" title="Global Search (Ctrl + K)">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+      <span class="cc-search-bar-text">Cari tools, laporan, atau fitur... (Ctrl + K)</span>
+    </button>
+    <div class="cc-active-crumb" id="ccHeaderCrumb" style="display:none;">
+      <span class="cc-breadcrumb-root" id="ccCrumbHome">Dashboard</span>
+      <span class="cc-breadcrumb-sep">/</span>
+      <span class="cc-breadcrumb-current" id="ccCrumbCurrent">Overview</span>
+    </div>
+  </div>
+
+  <div class="cc-header-actions">
+    <button type="button" class="cc-icon-btn" id="ccActiveFavBtn" style="display:none;" title="Tandai Tools Favorit">
+      <span id="ccActiveFavStar">☆</span>
+      <span class="cc-hide-sm">Favorit</span>
+    </button>
+
+    <button type="button" class="cc-theme-pill" id="ccThemeToggleBtn" title="Ubah Tema Gelap / Terang" aria-label="Toggle Tema">
+      <span class="cc-theme-opt" data-mode="light">☀</span>
+      <span class="cc-theme-opt active" data-mode="dark">☾</span>
+    </button>
+
+    <div class="cc-header-popover-wrap">
+      <button type="button" class="cc-notif-btn" id="ccNotifBtn" title="Notifikasi Aktivitas" aria-label="Notifikasi Aktivitas">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        <span class="cc-notif-count" id="ccNotifBadge" style="display:none;">0</span>
+      </button>
+      <div class="cc-popover" id="ccNotifPopover" hidden>
+        <div class="cc-popover-head">
+          <span>Aktivitas Terkini</span>
+          <button type="button" class="cc-link-btn" id="ccNotifViewAll">Lihat Semua</button>
+        </div>
+        <div class="cc-popover-body" id="ccNotifList"></div>
+      </div>
+    </div>
+
+    <div class="cc-header-popover-wrap">
+      <button type="button" class="cc-user-chip" id="ccUserChipBtn">
+        <span class="cc-user-avatar" aria-hidden="true">QC</span>
+        <span class="cc-user-meta">
+          <span class="cc-user-name" id="ccUserName">QCC Jusantara</span>
+          <span class="cc-user-role">Cost Controller</span>
+        </span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+      <div class="cc-popover cc-user-popover" id="ccUserPopover" hidden>
+        <div class="cc-user-pop-head">
+          <strong>Cost Control Division</strong>
+          <span>qcc@jusantara.com</span>
+        </div>
+        <button type="button" class="cc-pop-menu-btn" id="ccPopSettings">Pengaturan Dashboard</button>
+        <button type="button" class="cc-pop-menu-btn" id="ccPopHistory">Riwayat Aktivitas</button>
+        <button type="button" class="cc-pop-menu-btn" id="ccPopAbout">Tentang Suite</button>
+      </div>
+    </div>
+  </div>
+</header>

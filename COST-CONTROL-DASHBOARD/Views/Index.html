@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="id" data-cc-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard-CC — Cost Control Suite</title>
+  <meta name="description" content="Integrated Cost Control Operations Suite: Comprehensive Anomaly Review (CAR), Statement Generator (SR), Petty Cash Analytics (PAC), Raw Material Diagnostic (RMD), Return Tracking &amp; Approval (RTA), and Auto Findings Recap (ARFI).">
+  <meta property="og:title" content="Dashboard-CC — Cost Control Suite">
+  <meta property="og:description" content="Integrated Cost Control Operations Suite: Comprehensive Anomaly Review (CAR), Statement Generator (SR), Petty Cash Analytics (PAC), Raw Material Diagnostic (RMD), Return Tracking &amp; Approval (RTA), and Auto Findings Recap (ARFI).">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <?!= include('Assets/CSS'); ?>
+</head>
+<body>
+  <div class="cc-app" id="ccAppShell">
+    <?!= include('Views/Sidebar'); ?>
+
+    <div class="cc-main">
+      <?!= include('Views/Layout'); ?>
+
+      <main class="cc-content" id="ccContentArea">
+        <?!= include('Views/Dashboard'); ?>
+        <?!= include('Views/Components'); ?>
+      </main>
+    </div>
+  </div>
+
+  <!-- Global Search Command Modal -->
+  <div class="cc-modal-backdrop" id="ccSearchModal" aria-hidden="true">
+    <div class="cc-modal" role="dialog" aria-modal="true" aria-label="Global Search">
+      <input type="text" class="cc-modal-input" id="ccGlobalSearchInput" placeholder="Ketik nama tool, kode (CAR, SR, PAC, RMD, RTA, ARFI), atau menu..." autocomplete="off">
+      <div class="cc-modal-results" id="ccGlobalSearchResults"></div>
+    </div>
+  </div>
+
+  <!-- WhatsApp / Action Preview Modal -->
+  <div class="cc-modal-backdrop" id="ccActionModal" aria-hidden="true">
+    <div class="cc-modal" role="dialog" aria-modal="true" aria-label="Preview Pesan">
+      <div class="cc-modal-head">
+        <strong id="ccActionModalTitle">Pratinjau Laporan WhatsApp</strong>
+        <button type="button" class="cc-icon-btn" id="ccActionModalClose">Tutup</button>
+      </div>
+      <div class="cc-wa-body">
+        <textarea class="cc-wa-textarea" id="ccActionModalText" readonly></textarea>
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+          <button type="button" class="cc-icon-btn" id="ccActionModalCopy">Salin Pesan</button>
+          <a id="ccActionModalLink" href="#" target="_blank" rel="noopener noreferrer" class="cc-primary-btn" style="text-decoration:none;">Buka WhatsApp Web</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="cc-toast-stack" id="ccToastStack" aria-live="polite"></div>
+
+  <script>
+    window.__CC_INITIAL_TOOL__ = "<?= initialTool ?>";
+  </script>
+  <?!= include('Assets/JS'); ?>
+</body>
+</html>
