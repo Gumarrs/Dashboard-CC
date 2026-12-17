@@ -316,6 +316,12 @@
       noticeEl.hidden = !authState.notice;
       noticeEl.textContent = authState.notice || '';
     }
+    var newTabWrap = document.getElementById('ccAuthNewTabWrap');
+    var newTabLink = document.getElementById('ccAuthNewTabLink');
+    if (newTabWrap && newTabLink) {
+      newTabLink.href = window.location.href;
+      newTabWrap.hidden = !authState.showNewTabLink;
+    }
     if (signInBtn) {
       signInBtn.disabled = !!authState.isSigningIn;
     }
@@ -405,22 +411,48 @@
     updateAuthUI();
     ensureFirebaseAuthCtx()
       .then(function (ctx) {
-        ctx.authMod.onAuthStateChanged(ctx.auth, function (user) {
-          if (user && cachedAccessToken) {
-            authState.user = user;
-            authState.needsAuth = false;
-            authState.isCheckingAuth = false;
-            authState.notice = '';
-            updateAuthUI();
-            handleAuthorizedSession();
-          } else if (!authState.isSigningIn) {
-            authState.user = user || null;
-            cachedAccessToken = null;
-            authState.needsAuth = true;
-            authState.isCheckingAuth = false;
-            updateAuthUI();
-          }
-        });
+        return ctx.authMod.getRedirectResult(ctx.auth)
+          .then(function (redirRes) {
+            if (redirRes) {
+              var cred = ctx.authMod.GoogleAuthProvider.credentialFromResult(redirRes);
+              if (cred && cred.accessToken) {
+                cachedAccessToken = cred.accessToken;
+                authState.user = redirRes.user;
+                authState.needsAuth = false;
+                authState.isCheckingAuth = false;
+                authState.notice = '';
+                authState.showNewTabLink = false;
+                updateAuthUI();
+                handleAuthorizedSession();
+              }
+            }
+          })
+          .catch(function (redirErr) {
+            if (redirErr && redirErr.code === 'auth/unauthorized-domain') {
+              authState.notice = 'Domain aplikasi (' + window.location.hostname + ') belum terdaftar di Firebase Authorized Domains.';
+            } else if (redirErr && redirErr.message) {
+              authState.notice = redirErr.message;
+            }
+          })
+          .then(function () {
+            ctx.authMod.onAuthStateChanged(ctx.auth, function (user) {
+              if (user && cachedAccessToken) {
+                authState.user = user;
+                authState.needsAuth = false;
+                authState.isCheckingAuth = false;
+                authState.notice = '';
+                authState.showNewTabLink = false;
+                updateAuthUI();
+                handleAuthorizedSession();
+              } else if (!authState.isSigningIn) {
+                authState.user = user || null;
+                cachedAccessToken = null;
+                authState.needsAuth = true;
+                authState.isCheckingAuth = false;
+                updateAuthUI();
+              }
+            });
+          });
       })
       .catch(function (err) {
         authState.isCheckingAuth = false;
@@ -434,6 +466,7 @@
     if (authState.isSigningIn) return;
     authState.isSigningIn = true;
     authState.notice = '';
+    authState.showNewTabLink = false;
 
     var popupPromise = authApiCtx
       ? authApiCtx.authMod.signInWithPopup(authApiCtx.auth, authApiCtx.provider).then(function (result) {
@@ -460,6 +493,7 @@
         authState.needsAuth = false;
         authState.isCheckingAuth = false;
         authState.notice = '';
+        authState.showNewTabLink = false;
         updateAuthUI();
         handleAuthorizedSession();
       })
@@ -467,15 +501,28 @@
         cachedAccessToken = null;
         authState.needsAuth = true;
         var code = err && err.code ? String(err.code) : '';
+        var inIframe = false;
+        try { inIframe = window.self !== window.top; } catch (e) { inIframe = true; }
+
+        if (code === 'auth/popup-blocked' && !inIframe && authApiCtx && typeof authApiCtx.authMod.signInWithRedirect === 'function') {
+          authState.notice = 'Pop-up diblokir browser. Mengalihkan ke halaman login Google...';
+          updateAuthUI();
+          authApiCtx.authMod.signInWithRedirect(authApiCtx.auth, authApiCtx.provider).catch(function (redirErr) {
+            authState.notice = (redirErr && redirErr.message) || 'Pengalihan login gagal. Izinkan pop-up untuk situs ini.';
+            authState.isSigningIn = false;
+            updateAuthUI();
+          });
+          return;
+        }
+
         if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
           authState.notice = 'Login dibatalkan. Silakan klik tombol Sign in with Google untuk melanjutkan.';
         } else if (code === 'auth/unauthorized-domain') {
           authState.notice = 'Domain aplikasi (' + window.location.hostname + ') belum terdaftar di Firebase Authorized Domains.';
         } else if (code === 'auth/popup-blocked') {
-          var inIframe = false;
-          try { inIframe = window.self !== window.top; } catch (e) { inIframe = true; }
+          authState.showNewTabLink = inIframe;
           authState.notice = inIframe
-            ? 'Pop-up login diblokir oleh browser di dalam preview. Izinkan pop-up pada ikon bilah alamat browser, atau buka aplikasi di tab baru.'
+            ? 'Pop-up login diblokir oleh browser di dalam preview. Klik "Buka Aplikasi di Tab Baru" di bawah ini untuk login tanpa pop-up terblokir.'
             : 'Pop-up login diblokir browser. Izinkan pop-up untuk situs ini pada bilah alamat browser lalu coba lagi.';
         } else {
           authState.notice = (err && err.message) || 'Login Google gagal. Pastikan akun sudah diizinkan di OAuth Consent Screen.';
