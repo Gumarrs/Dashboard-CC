@@ -1173,10 +1173,6 @@ function renderCritical(results, date){
       .hero h1 { font-size: 34px; }
     }
   </style>
-<style>" +
-      "@page { size: 21cm 29.7cm; margin: 2cm; }" +
-      "body { font-family: " + MONO_FONT + "; font-size: 9pt; line-height: 1.45; color: " + C_INK + "; }" +
-      "</style>
 <div class="cc-tool-root" data-tool-root="sr">
 
   <header class="hero">
@@ -2482,7 +2478,10 @@ function renderCritical(results, date){
     const title = document.getElementById("statementTitle").textContent;
     return '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">' +
       '<head><meta charset="utf-8"><title>' + esc(title) + "</title>" +
-      "</head><body>" + textToHtml(text, forPdf) + "</body></html>";
+      "<style>" +
+      "@page { size: 21cm 29.7cm; margin: 2cm; }" +
+      "body { font-family: " + MONO_FONT + "; font-size: 9pt; line-height: 1.45; color: " + C_INK + "; }" +
+      "</style></head><body>" + textToHtml(text, forPdf) + "</body></html>";
   }
 
   function exportWord() {

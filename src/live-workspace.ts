@@ -45,6 +45,8 @@ interface LiveSheetState {
   loaded: boolean;
   valuesLoaded: boolean;
   formatsLoaded: boolean;
+  formatsLoadedMaxRow: number;
+  formatsLoadedMaxCol: number;
   rows: LiveCell[][];
 }
 
@@ -433,6 +435,8 @@ export function createLiveWorkspaceServices(
         oldest.loaded = false;
         oldest.valuesLoaded = false;
         oldest.formatsLoaded = false;
+        oldest.formatsLoadedMaxRow = 0;
+        oldest.formatsLoadedMaxCol = 0;
       }
     }
   }
@@ -483,6 +487,8 @@ export function createLiveWorkspaceServices(
     sheet.valuesLoaded = true;
     sheet.loaded = true;
     sheet.formatsLoaded = false;
+    sheet.formatsLoadedMaxRow = 0;
+    sheet.formatsLoadedMaxCol = 0;
     touchLoadedSheet(sheet);
   }
 
@@ -541,20 +547,32 @@ export function createLiveWorkspaceServices(
     }
   }
 
-  function loadSheetFormats(ss: LiveSpreadsheetState, sheet: LiveSheetState) {
+  function loadSheetFormats(ss: LiveSpreadsheetState, sheet: LiveSheetState, minRow = 1, minCol = 1) {
     loadSheetValues(ss, sheet);
-    if (sheet.formatsLoaded) {
+    const neededRow = Math.min(sheet.maxRows, Math.max(1, minRow));
+    const neededCol = Math.min(sheet.maxCols, Math.max(1, minCol));
+    if (
+      sheet.formatsLoaded &&
+      neededRow <= sheet.formatsLoadedMaxRow &&
+      neededCol <= sheet.formatsLoadedMaxCol
+    ) {
       touchLoadedSheet(sheet);
       return;
     }
     const maxPopulatedCols = sheet.rows.reduce((m, r) => Math.max(m, r.length), 0);
-    const fetchRows = Math.max(1, Math.min(sheet.maxRows, Math.max(sheet.rows.length + 5, 20)));
-    const fetchCols = Math.max(1, Math.min(sheet.maxCols, Math.max(maxPopulatedCols, 26)));
+    const fetchRows = Math.max(
+      1,
+      Math.min(sheet.maxRows, Math.max(sheet.rows.length + 50, neededRow + 20, sheet.formatsLoadedMaxRow, 50))
+    );
+    const fetchCols = Math.max(
+      1,
+      Math.min(sheet.maxCols, Math.max(maxPopulatedCols, neededCol, sheet.formatsLoadedMaxCol, 26))
+    );
     const rangeA1 = `'${sheet.title.replace(/'/g, "''")}'!A1:${colIndexToLetter(fetchCols)}${fetchRows}`;
     const url =
       `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(ss.id)}` +
       `?ranges=${encodeURIComponent(rangeA1)}&includeGridData=true` +
-      `&fields=sheets(data(rowData(values(effectiveFormat(backgroundColor,textFormat(foregroundColor,bold),numberFormat),dataValidation))))`;
+      `&fields=sheets(data(rowData(values(effectiveFormat(backgroundColor,backgroundColorStyle,textFormat(foregroundColor,foregroundColorStyle,bold),numberFormat),dataValidation))))`;
     const data = fetchGoogleJson<any>(accessToken, url);
     const rowData: any[] = data?.sheets?.[0]?.data?.[0]?.rowData || [];
     for (let r = 0; r < rowData.length; r++) {
@@ -565,8 +583,14 @@ export function createLiveWorkspaceServices(
       for (let c = 0; c < vals.length; c++) {
         const cellMeta = vals[c];
         if (!cellMeta || (!cellMeta.effectiveFormat && !cellMeta.dataValidation)) continue;
-        const bg = rgbObjToHex(cellMeta.effectiveFormat?.backgroundColor, '#ffffff');
-        const fontColor = rgbObjToHex(cellMeta.effectiveFormat?.textFormat?.foregroundColor, '#0f172a');
+        const bgObj =
+          cellMeta.effectiveFormat?.backgroundColorStyle?.rgbColor ||
+          cellMeta.effectiveFormat?.backgroundColor;
+        const fgObj =
+          cellMeta.effectiveFormat?.textFormat?.foregroundColorStyle?.rgbColor ||
+          cellMeta.effectiveFormat?.textFormat?.foregroundColor;
+        const bg = rgbObjToHex(bgObj, '#ffffff');
+        const fontColor = rgbObjToHex(fgObj, '#0f172a');
         const fontWeight = cellMeta.effectiveFormat?.textFormat?.bold ? 'bold' : 'normal';
         const numberFormat = cellMeta.effectiveFormat?.numberFormat?.pattern || 'General';
 
@@ -618,6 +642,8 @@ export function createLiveWorkspaceServices(
       }
     }
     sheet.formatsLoaded = true;
+    sheet.formatsLoadedMaxRow = fetchRows;
+    sheet.formatsLoadedMaxCol = fetchCols;
     touchLoadedSheet(sheet);
   }
 
@@ -719,10 +745,18 @@ export function createLiveWorkspaceServices(
 
   function wrapProtectionRecord(ss: LiveSpreadsheetState, sheet: LiveSheetState, rec: any) {
     const r = rec.range || {};
-    const startRow = (r.startRowIndex || 0) + 1;
-    const startCol = (r.startColumnIndex || 0) + 1;
-    const numRows = r.endRowIndex !== undefined ? Math.max(1, r.endRowIndex - (r.startRowIndex || 0)) : Math.max(1, sheet.maxRows);
-    const numCols = r.endColumnIndex !== undefined ? Math.max(1, r.endColumnIndex - (r.startColumnIndex || 0)) : Math.max(1, sheet.maxCols);
+    const startRowIdx = r.startRowIndex || 0;
+    const startColIdx = r.startColumnIndex || 0;
+    const startRow = startRowIdx + 1;
+    const startCol = startColIdx + 1;
+    const numRows =
+      r.endRowIndex !== undefined
+        ? Math.max(1, r.endRowIndex - startRowIdx)
+        : Math.max(1, sheet.maxRows - startRowIdx);
+    const numCols =
+      r.endColumnIndex !== undefined
+        ? Math.max(1, r.endColumnIndex - startColIdx)
+        : Math.max(1, sheet.maxCols - startColIdx);
 
     rec.editors = rec.editors || { users: [userEmail] };
     rec.editors.users = rec.editors.users || [userEmail];
@@ -783,6 +817,7 @@ export function createLiveWorkspaceServices(
         }
         return protApi;
       },
+      canDomainEdit: () => Boolean(rec.editors?.domainUsersCanEdit),
       setDomainEdit: (editable: boolean) => {
         rec.editors.domainUsersCanEdit = !!editable;
         if (rec.protectedRangeId !== undefined && rec.protectedRangeId !== null) {
@@ -851,6 +886,7 @@ export function createLiveWorkspaceServices(
     const api: any = {
       __gridRange: gridRange,
       __sheet: sheet,
+      __a1Full: a1Full,
       getSheet: () => sheetProxy,
       getRow: () => row,
       getColumn: () => col,
@@ -912,7 +948,7 @@ export function createLiveWorkspaceServices(
       },
       setValue: (v: any) => api.setValues([[v]]),
       getBackgrounds: () => {
-        loadSheetFormats(ss, sheet);
+        loadSheetFormats(ss, sheet, row + numRows - 1, col + numCols - 1);
         const out: string[][] = [];
         for (let r = 0; r < numRows; r++) {
           const rowArr: string[] = [];
@@ -959,7 +995,7 @@ export function createLiveWorkspaceServices(
         return api;
       },
       getFontColors: () => {
-        loadSheetFormats(ss, sheet);
+        loadSheetFormats(ss, sheet, row + numRows - 1, col + numCols - 1);
         const out: string[][] = [];
         for (let r = 0; r < numRows; r++) {
           const rowArr: string[] = [];
@@ -1024,7 +1060,7 @@ export function createLiveWorkspaceServices(
         return api;
       },
       getNumberFormats: () => {
-        loadSheetFormats(ss, sheet);
+        loadSheetFormats(ss, sheet, row + numRows - 1, col + numCols - 1);
         const out: string[][] = [];
         for (let r = 0; r < numRows; r++) {
           const rowArr: string[] = [];
@@ -1071,12 +1107,12 @@ export function createLiveWorkspaceServices(
         return api;
       },
       getDataValidation: () => {
-        loadSheetFormats(ss, sheet);
+        loadSheetFormats(ss, sheet, row, col);
         const cell = sheet.rows[row - 1]?.[col - 1];
         return buildValidationWrapper(ss, sheet, cell?.validation);
       },
       getDataValidations: () => {
-        loadSheetFormats(ss, sheet);
+        loadSheetFormats(ss, sheet, row + numRows - 1, col + numCols - 1);
         const out: any[][] = [];
         for (let r = 0; r < numRows; r++) {
           const rowArr: any[] = [];
@@ -1088,77 +1124,138 @@ export function createLiveWorkspaceServices(
         return out;
       },
       setDataValidation: (rule: any) => {
-        const raw: LiveValidationRule | null = rule?.__raw
-          ? rule.__raw
-          : rule
-          ? {
-              criteriaType: rule.getCriteriaType(),
-              criteriaValues: rule.getCriteriaValues(),
-              allowInvalid: rule.getAllowInvalid()
+        const extractRawValidation = (rObj: any): LiveValidationRule | null =>
+          rObj?.__raw
+            ? rObj.__raw
+            : rObj
+            ? {
+                criteriaType: rObj.getCriteriaType(),
+                criteriaValues: rObj.getCriteriaValues(),
+                allowInvalid: rObj.getAllowInvalid()
+              }
+            : null;
+        const toApiValidationRule = (rawRule: LiveValidationRule | null) => {
+          if (!rawRule) return undefined;
+          if (rawRule.criteriaType === 'VALUE_IN_LIST') {
+            return {
+              condition: {
+                type: 'ONE_OF_LIST',
+                values: (rawRule.criteriaValues[0] || []).map((v: any) => ({ userEnteredValue: String(v) }))
+              },
+              strict: !rawRule.allowInvalid,
+              showCustomUi: true
+            };
+          }
+          if (rawRule.criteriaType === 'VALUE_IN_RANGE') {
+            const target = rawRule.criteriaValues[0];
+            const formulaRef =
+              typeof target === 'string'
+                ? target
+                : target?.__a1Full?.() || target?.getA1Notation?.() || '';
+            if (formulaRef) {
+              return {
+                condition: {
+                  type: 'ONE_OF_RANGE',
+                  values: [{ userEnteredValue: formulaRef.startsWith('=') ? formulaRef : '=' + formulaRef }]
+                },
+                strict: !rawRule.allowInvalid,
+                showCustomUi: true
+              };
             }
-          : null;
+          }
+          return undefined;
+        };
+
+        const raw = extractRawValidation(rule);
         if (sheet.valuesLoaded) {
           for (let r = 0; r < numRows; r++) {
             for (let c = 0; c < numCols; c++) ensureLocalCell(ss, sheet, row + r, col + c).validation = raw;
           }
         }
-        if (raw && raw.criteriaType === 'VALUE_IN_LIST') {
+        const apiRule = toApiValidationRule(raw);
+        if (apiRule) {
           batchUpdateSheet(ss.id, [
             {
               setDataValidation: {
                 range: gridRange(),
-                rule: {
-                  condition: {
-                    type: 'ONE_OF_LIST',
-                    values: (raw.criteriaValues[0] || []).map((v: any) => ({ userEnteredValue: String(v) }))
-                  },
-                  strict: !raw.allowInvalid,
-                  showCustomUi: true
-                }
+                rule: apiRule
               }
             }
           ]);
-        } else if (raw && raw.criteriaType === 'VALUE_IN_RANGE') {
-          const formulaRef =
-            typeof raw.criteriaValues[0] === 'string'
-              ? raw.criteriaValues[0]
-              : raw.criteriaValues[0]?.getA1Notation?.() || '';
-          if (formulaRef) {
-            batchUpdateSheet(ss.id, [
-              {
-                setDataValidation: {
-                  range: gridRange(),
-                  rule: {
-                    condition: {
-                      type: 'ONE_OF_RANGE',
-                      values: [{ userEnteredValue: formulaRef.startsWith('=') ? formulaRef : '=' + formulaRef }]
-                    },
-                    strict: !raw.allowInvalid,
-                    showCustomUi: true
-                  }
-                }
+        } else if (raw === null) {
+          batchUpdateSheet(ss.id, [
+            {
+              setDataValidation: {
+                range: gridRange()
               }
-            ]);
-          }
+            }
+          ]);
         }
         return api;
       },
       setDataValidations: (rules: any[][]) => {
-        if (sheet.valuesLoaded) {
-          for (let r = 0; r < rules.length; r++) {
-            for (let c = 0; c < rules[r].length; c++) {
-              const rule = rules[r][c];
-              ensureLocalCell(ss, sheet, row + r, col + c).validation =
-                rule?.__raw ||
-                (rule
-                  ? {
-                      criteriaType: rule.getCriteriaType(),
-                      criteriaValues: rule.getCriteriaValues(),
-                      allowInvalid: rule.getAllowInvalid()
-                    }
-                  : null);
+        const extractRawValidation = (rObj: any): LiveValidationRule | null =>
+          rObj?.__raw
+            ? rObj.__raw
+            : rObj
+            ? {
+                criteriaType: rObj.getCriteriaType(),
+                criteriaValues: rObj.getCriteriaValues(),
+                allowInvalid: rObj.getAllowInvalid()
+              }
+            : null;
+        const toApiValidationRule = (rawRule: LiveValidationRule | null) => {
+          if (!rawRule) return undefined;
+          if (rawRule.criteriaType === 'VALUE_IN_LIST') {
+            return {
+              condition: {
+                type: 'ONE_OF_LIST',
+                values: (rawRule.criteriaValues[0] || []).map((v: any) => ({ userEnteredValue: String(v) }))
+              },
+              strict: !rawRule.allowInvalid,
+              showCustomUi: true
+            };
+          }
+          if (rawRule.criteriaType === 'VALUE_IN_RANGE') {
+            const target = rawRule.criteriaValues[0];
+            const formulaRef =
+              typeof target === 'string'
+                ? target
+                : target?.__a1Full?.() || target?.getA1Notation?.() || '';
+            if (formulaRef) {
+              return {
+                condition: {
+                  type: 'ONE_OF_RANGE',
+                  values: [{ userEnteredValue: formulaRef.startsWith('=') ? formulaRef : '=' + formulaRef }]
+                },
+                strict: !rawRule.allowInvalid,
+                showCustomUi: true
+              };
             }
           }
+          return undefined;
+        };
+
+        const rows = rules.map((rVals, ri) => ({
+          values: rVals.map((rule, ci) => {
+            const raw = extractRawValidation(rule);
+            if (sheet.valuesLoaded) {
+              ensureLocalCell(ss, sheet, row + ri, col + ci).validation = raw;
+            }
+            const apiRule = toApiValidationRule(raw);
+            return apiRule ? { dataValidation: apiRule } : {};
+          })
+        }));
+        if (rows.length) {
+          batchUpdateSheet(ss.id, [
+            {
+              updateCells: {
+                range: gridRange(),
+                rows,
+                fields: 'dataValidation'
+              }
+            }
+          ]);
         }
         return api;
       },
@@ -1208,6 +1305,8 @@ export function createLiveWorkspaceServices(
             }
             if (pasteType !== 'PASTE_VALUES') {
               destSheet.formatsLoaded = false;
+              destSheet.formatsLoadedMaxRow = 0;
+              destSheet.formatsLoadedMaxCol = 0;
             }
           }
         } else if (pasteType === 'PASTE_NORMAL' || pasteType === 'PASTE_VALUES') {
@@ -1262,13 +1361,17 @@ export function createLiveWorkspaceServices(
       },
       setBackground: (bg: string) => {
         clone.booleanRule = clone.booleanRule || { format: {}, condition: {} };
-        clone.booleanRule.format.backgroundColor = hexToRgbObj(bg);
+        const rgb = hexToRgbObj(bg);
+        clone.booleanRule.format.backgroundColor = rgb;
+        clone.booleanRule.format.backgroundColorStyle = { rgbColor: rgb };
         return makeBuilder(clone);
       },
       setFontColor: (fc: string) => {
         clone.booleanRule = clone.booleanRule || { format: {}, condition: {} };
         clone.booleanRule.format.textFormat = clone.booleanRule.format.textFormat || {};
-        clone.booleanRule.format.textFormat.foregroundColor = hexToRgbObj(fc);
+        const rgb = hexToRgbObj(fc);
+        clone.booleanRule.format.textFormat.foregroundColor = rgb;
+        clone.booleanRule.format.textFormat.foregroundColorStyle = { rgbColor: rgb };
         return makeBuilder(clone);
       },
       build: () => wrapConditionalRule(ss, sheet, clone)
@@ -1277,19 +1380,29 @@ export function createLiveWorkspaceServices(
     const boolRule = rec.booleanRule || {};
     return {
       getRanges: () =>
-        (rec.ranges || []).map((r: any) =>
-          wrapRange(
-            ss,
-            sheet,
-            (r.startRowIndex || 0) + 1,
-            (r.startColumnIndex || 0) + 1,
-            (r.endRowIndex || 1) - (r.startRowIndex || 0),
-            (r.endColumnIndex || 1) - (r.startColumnIndex || 0)
-          )
-        ),
+        (rec.ranges || []).map((r: any) => {
+          const sr = r.startRowIndex || 0;
+          const sc = r.startColumnIndex || 0;
+          const er = r.endRowIndex !== undefined ? r.endRowIndex : Math.max(sheet.maxRows, sheet.rows.length);
+          const ec = r.endColumnIndex !== undefined ? r.endColumnIndex : Math.max(sheet.maxCols, 26);
+          return wrapRange(ss, sheet, sr + 1, sc + 1, Math.max(1, er - sr), Math.max(1, ec - sc));
+        }),
       getBooleanCondition: () => ({
-        getBackground: () => rgbObjToHex(boolRule.format?.backgroundColor, ''),
-        getFontColor: () => rgbObjToHex(boolRule.format?.textFormat?.foregroundColor, ''),
+        getBackground: () => {
+          const hex = rgbObjToHex(
+            boolRule.format?.backgroundColorStyle?.rgbColor || boolRule.format?.backgroundColor,
+            ''
+          );
+          if (hex) return hex;
+          if (boolRule.format?.backgroundColorStyle?.themeColor === 'BACKGROUND') return '#ffffff';
+          return '';
+        },
+        getFontColor: () =>
+          rgbObjToHex(
+            boolRule.format?.textFormat?.foregroundColorStyle?.rgbColor ||
+              boolRule.format?.textFormat?.foregroundColor,
+            ''
+          ),
         getCriteriaType: () => boolRule.condition?.type || '',
         getCriteriaValues: () => (boolRule.condition?.values || []).map((v: any) => v.userEnteredValue || '')
       }),
@@ -1454,6 +1567,7 @@ export function createLiveWorkspaceServices(
           sheet.rows.splice(afterPos, 0, ...blanks);
         }
         sheet.maxRows += howMany;
+        if (sheet.formatsLoaded) sheet.formatsLoadedMaxRow += howMany;
         batchUpdateSheet(ss.id, [
           {
             insertDimension: {
@@ -1510,11 +1624,21 @@ export function createLiveWorkspaceServices(
       getProtections: (type?: string) => {
         loadSheetExtras(ss);
         const list = sheet.protectedRanges || [];
+        const isRangeProtection = (p: any): boolean => {
+          const r = p?.range;
+          if (!r) return false;
+          return (
+            r.startRowIndex !== undefined ||
+            r.endRowIndex !== undefined ||
+            r.startColumnIndex !== undefined ||
+            r.endColumnIndex !== undefined
+          );
+        };
         const filtered =
           type === 'SHEET'
-            ? list.filter((p: any) => !p.range || p.range.startRowIndex === undefined)
+            ? list.filter((p: any) => !isRangeProtection(p))
             : type === 'RANGE'
-            ? list.filter((p: any) => p.range && p.range.startRowIndex !== undefined)
+            ? list.filter(isRangeProtection)
             : list;
         return filtered.map((p: any) => wrapProtectionRecord(ss, sheet, p));
       }
@@ -1566,6 +1690,8 @@ export function createLiveWorkspaceServices(
           loaded: false,
           valuesLoaded: false,
           formatsLoaded: false,
+          formatsLoadedMaxRow: 0,
+          formatsLoadedMaxCol: 0,
           rows: []
         }))
       };

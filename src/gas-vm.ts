@@ -15,6 +15,7 @@ import {
 import { GAS_BUNDLE } from './gas-bundle.js';
 import { createLiveWorkspaceServices } from './live-workspace.js';
 import { httpFetchRaw } from './google-sync-client.js';
+import { renderHtmlToPdfBuffer } from './html-to-pdf.js';
 
 const MIME_MAP = {
   GOOGLE_SHEETS: 'application/vnd.google-apps.spreadsheet',
@@ -437,6 +438,7 @@ export class GasSandbox {
 
   private wrapProtection(ss: MockSpreadsheetModel, sheet: MockSheetModel, rec: MockSheetModel['protections'][number]) {
     const self = this;
+    let domainEdit = false;
     const protApi: any = {
       getDescription: () => rec.description,
       setDescription: (d: string) => {
@@ -455,7 +457,11 @@ export class GasSandbox {
         if (!rec.editors.includes(e)) rec.editors.push(e);
         return protApi;
       },
-      setDomainEdit: (_editable: boolean) => protApi,
+      canDomainEdit: () => domainEdit,
+      setDomainEdit: (editable: boolean) => {
+        domainEdit = !!editable;
+        return protApi;
+      },
       setWarningOnly: (w: boolean) => {
         rec.warningOnly = w;
         return protApi;
@@ -602,7 +608,10 @@ export class GasSandbox {
       setConditionalFormatRules: (rules: any[]) => {
         sheet.conditionalRules = rules.map(r => r.__raw).filter(Boolean);
       },
-      getProtections: () => sheet.protections.map(p => self.wrapProtection(ss, sheet, p))
+      getProtections: (type?: string) => {
+        if (type === 'SHEET') return [];
+        return sheet.protections.map(p => self.wrapProtection(ss, sheet, p));
+      }
     };
   }
 
@@ -633,8 +642,12 @@ export class GasSandbox {
       },
       getAs: (targetMime: string) => {
         if (targetMime === MIME_MAP.PDF) {
-          const pdfBuf = makePdfBuffer(name || 'Cost Control Statement');
-          return this.wrapBlob(pdfBuf, MIME_MAP.PDF, (name || 'document') + '.pdf');
+          const outName = (name || 'document').replace(/\.html?$/i, '') + '.pdf';
+          const pdfBuf =
+            contentType && contentType.toLowerCase().includes('text/html')
+              ? renderHtmlToPdfBuffer(bytes.toString('utf8'))
+              : makePdfBuffer(name || 'Cost Control Statement');
+          return this.wrapBlob(pdfBuf, MIME_MAP.PDF, outName);
         }
         return this.wrapBlob(bytes, targetMime, name);
       }
