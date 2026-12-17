@@ -1238,6 +1238,10 @@
     for (var j = 0; j < subBtns.length; j++) {
       subBtns[j].classList.toggle('active', subBtns[j].getAttribute('data-tool') === activeRoute);
     }
+    if (TOOL_MAP[activeRoute]) {
+      var toolsGrp = document.querySelector('.cc-nav-group');
+      if (toolsGrp) toolsGrp.classList.add('open');
+    }
   }
 
   function syncHeaderFavorite() {
@@ -1263,7 +1267,9 @@
       b.type = 'button';
       b.className = 'cc-subnav-item';
       b.setAttribute('data-tool', t.id);
-      b.innerHTML = '<span>' + t.shortName + '</span><span class="cc-subnav-code">' + t.code + '</span>';
+      b.title = t.name;
+      b.style.setProperty('--tool-accent', t.accentColor || '#38bdf8');
+      b.innerHTML = '<span class="cc-subnav-dot" aria-hidden="true"></span><span class="cc-subnav-name">' + t.shortName + '</span><span class="cc-subnav-code">' + t.code + '</span>';
       b.addEventListener('click', function () { navigateTo(t.id); });
       box.appendChild(b);
     });

@@ -763,6 +763,9 @@ export function renderHtmlToPdfBufferAsync(html: string): Promise<Buffer> {
 }
 
 const PDF_WORKER_SCRIPT = `
+// tsx/esbuild (keepNames) menyisipkan helper __name() ke dalam fungsi hasil toString();
+// tanpa definisi ini worker gagal dengan "__name is not defined" dan Export PDF selalu error.
+var __name = function(fn) { return fn; };
 const { parentPort } = require('node:worker_threads');
 const fs = require('node:fs');
 const PDFDocument = require('pdfkit');
