@@ -424,10 +424,13 @@
                 authState.showNewTabLink = false;
                 updateAuthUI();
                 handleAuthorizedSession();
+              } else {
+                authState.notice = 'Sesi Google berhasil masuk, tetapi izin akses Drive & Sheets belum diterima. Silakan klik Sign in with Google lagi.';
               }
             }
           })
           .catch(function (redirErr) {
+            console.error('Auth redirect error:', redirErr);
             if (redirErr && redirErr.code === 'auth/unauthorized-domain') {
               authState.notice = 'Domain aplikasi (' + window.location.hostname + ') belum terdaftar di Firebase Authorized Domains.';
             } else if (redirErr && redirErr.message) {
@@ -449,6 +452,9 @@
                 cachedAccessToken = null;
                 authState.needsAuth = true;
                 authState.isCheckingAuth = false;
+                if (user && user.email && !authState.notice) {
+                  authState.notice = 'Akun Google (' + user.email + ') terdeteksi. Klik Sign in with Google untuk mengaktifkan akses Drive & Sheets pada sesi ini.';
+                }
                 updateAuthUI();
               }
             });
@@ -486,7 +492,7 @@
         var result = payload.result;
         var credential = ctx.authMod.GoogleAuthProvider.credentialFromResult(result);
         if (!credential || !credential.accessToken) {
-          throw new Error('Token akses Google Drive & Sheets tidak diterima. Silakan coba lagi.');
+          throw new Error('Token akses Google Drive & Sheets tidak diterima. Pastikan Anda mencentang izin Drive & Sheets saat login.');
         }
         cachedAccessToken = credential.accessToken;
         authState.user = result.user;
@@ -498,32 +504,22 @@
         handleAuthorizedSession();
       })
       .catch(function (err) {
+        console.error('Google sign-in error:', err);
         cachedAccessToken = null;
         authState.needsAuth = true;
         var code = err && err.code ? String(err.code) : '';
         var inIframe = false;
         try { inIframe = window.self !== window.top; } catch (e) { inIframe = true; }
 
-        if (code === 'auth/popup-blocked' && !inIframe && authApiCtx && typeof authApiCtx.authMod.signInWithRedirect === 'function') {
-          authState.notice = 'Pop-up diblokir browser. Mengalihkan ke halaman login Google...';
-          updateAuthUI();
-          authApiCtx.authMod.signInWithRedirect(authApiCtx.auth, authApiCtx.provider).catch(function (redirErr) {
-            authState.notice = (redirErr && redirErr.message) || 'Pengalihan login gagal. Izinkan pop-up untuk situs ini.';
-            authState.isSigningIn = false;
-            updateAuthUI();
-          });
-          return;
-        }
-
         if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-          authState.notice = 'Login dibatalkan. Silakan klik tombol Sign in with Google untuk melanjutkan.';
+          authState.notice = 'Pop-up login ditutup sebelum selesai. Klik Sign in with Google untuk mencoba lagi.';
         } else if (code === 'auth/unauthorized-domain') {
           authState.notice = 'Domain aplikasi (' + window.location.hostname + ') belum terdaftar di Firebase Authorized Domains.';
         } else if (code === 'auth/popup-blocked') {
           authState.showNewTabLink = inIframe;
           authState.notice = inIframe
-            ? 'Pop-up login diblokir oleh browser di dalam preview. Klik "Buka Aplikasi di Tab Baru" di bawah ini untuk login tanpa pop-up terblokir.'
-            : 'Pop-up login diblokir browser. Izinkan pop-up untuk situs ini pada bilah alamat browser lalu coba lagi.';
+            ? 'Pop-up login diblokir di dalam preview iframe. Klik "Buka Aplikasi di Tab Baru" di bawah ini, lalu login dari tab tersebut.'
+            : 'Pop-up login diblokir browser. Klik ikon pop-up terblokir di ujung kanan bilah alamat browser → pilih "Always allow pop-ups..." → Done, lalu klik Sign in with Google lagi.';
         } else {
           authState.notice = (err && err.message) || 'Login Google gagal. Pastikan akun sudah diizinkan di OAuth Consent Screen.';
         }
