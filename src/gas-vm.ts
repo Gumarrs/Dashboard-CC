@@ -12,6 +12,7 @@ import {
   type MockSheetModel,
   type MockSpreadsheetModel
 } from './mock-drive-sheets.js';
+import { GAS_BUNDLE } from './gas-bundle.js';
 
 const MIME_MAP = {
   GOOGLE_SHEETS: 'application/vnd.google-apps.spreadsheet',
@@ -111,6 +112,22 @@ function formatGasDate(date: Date, _timeZone: string, pattern: string): string {
     .replace(/ss/g, ss);
 }
 
+function resolveGasRoot(baseDir: string): string {
+  const candidates = [
+    baseDir,
+    path.resolve(baseDir, '..'),
+    path.resolve(baseDir, '../..'),
+    process.cwd(),
+    path.resolve(process.cwd(), '..')
+  ];
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, 'COST-CONTROL-DASHBOARD', 'Config.gs'))) {
+      return dir;
+    }
+  }
+  return baseDir;
+}
+
 export class GasSandbox {
   private store: MockDriveSheetsStore;
   private cache = new Map<string, string>();
@@ -120,8 +137,9 @@ export class GasSandbox {
   private viewsDir: string;
 
   constructor(private projectRoot: string) {
+    this.projectRoot = resolveGasRoot(projectRoot);
     this.store = createMockDriveSheetsStore();
-    this.viewsDir = path.join(projectRoot, 'COST-CONTROL-DASHBOARD');
+    this.viewsDir = path.join(this.projectRoot, 'COST-CONTROL-DASHBOARD');
     const sandboxGlobals = this.createGasGlobals();
     this.context = vm.createContext(sandboxGlobals);
     this.loadAllGasScripts();
@@ -911,6 +929,18 @@ export class GasSandbox {
     };
   }
 
+  private readGasFile(relPath: string): string {
+    const cleanRel = relPath.replace(/\\/g, '/');
+    const fullPath = path.join(this.viewsDir, cleanRel);
+    if (fs.existsSync(fullPath)) {
+      return fs.readFileSync(fullPath, 'utf8');
+    }
+    if (cleanRel in GAS_BUNDLE) {
+      return GAS_BUNDLE[cleanRel];
+    }
+    throw new Error(`GAS file not found: ${cleanRel}`);
+  }
+
   private loadAllGasScripts() {
     const orderedFiles = [
       'Config.gs',
@@ -924,16 +954,14 @@ export class GasSandbox {
       'Modules/ARFI.gs'
     ];
     for (const rel of orderedFiles) {
-      const fullPath = path.join(this.viewsDir, rel);
-      const code = fs.readFileSync(fullPath, 'utf8');
+      const code = this.readGasFile(rel);
       vm.runInContext(code, this.context, { filename: rel });
     }
   }
 
   public readHtmlFile(filename: string): string {
     const normalized = filename.endsWith('.html') ? filename : `${filename}.html`;
-    const target = path.join(this.viewsDir, normalized);
-    return fs.readFileSync(target, 'utf8');
+    return this.readGasFile(normalized);
   }
 
   public renderTemplate(filename: string, locals: Record<string, any> = {}): string {
