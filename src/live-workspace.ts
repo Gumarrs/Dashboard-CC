@@ -300,8 +300,36 @@ export function createLiveWorkspaceServices(
     };
   }
 
+  const EMPTY_CELL: LiveCell = Object.freeze({
+    value: '',
+    display: '',
+    bg: '#ffffff',
+    fontColor: '#0f172a',
+    fontWeight: 'normal',
+    numberFormat: 'General',
+    validation: null
+  });
+  const MAX_LOADED_SHEETS = 15;
+  const loadedSheetLru: LiveSheetState[] = [];
+
+  function touchLoadedSheet(sheet: LiveSheetState) {
+    const idx = loadedSheetLru.indexOf(sheet);
+    if (idx >= 0) loadedSheetLru.splice(idx, 1);
+    loadedSheetLru.push(sheet);
+    while (loadedSheetLru.length > MAX_LOADED_SHEETS) {
+      const oldest = loadedSheetLru.shift();
+      if (oldest && oldest !== sheet) {
+        oldest.rows = [];
+        oldest.loaded = false;
+      }
+    }
+  }
+
   function loadSheetGrid(ss: LiveSpreadsheetState, sheet: LiveSheetState) {
-    if (sheet.loaded) return;
+    if (sheet.loaded) {
+      touchLoadedSheet(sheet);
+      return;
+    }
     const rangeParam = `'${sheet.title.replace(/'/g, "''")}'`;
     const url =
       `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(ss.id)}` +
@@ -312,6 +340,9 @@ export function createLiveWorkspaceServices(
     sheet.rows = rowData.map(r => {
       const vals: any[] = r.values || [];
       return vals.map(cell => {
+        if (!cell || (!cell.effectiveValue && cell.formattedValue === undefined && !cell.effectiveFormat && !cell.dataValidation)) {
+          return EMPTY_CELL;
+        }
         const eff = cell.effectiveValue || {};
         const fmtType = cell.effectiveFormat?.numberFormat?.type || '';
         let value: any = '';
@@ -364,13 +395,18 @@ export function createLiveWorkspaceServices(
       });
     });
     sheet.loaded = true;
+    touchLoadedSheet(sheet);
   }
 
   function ensureLocalCell(sheet: LiveSheetState, row1: number, col1: number): LiveCell {
+    touchLoadedSheet(sheet);
     while (sheet.rows.length < row1) sheet.rows.push([]);
     const r = sheet.rows[row1 - 1];
     while (r.length < col1) {
-      r.push({
+      r.push(EMPTY_CELL);
+    }
+    if (r[col1 - 1] === EMPTY_CELL || Object.isFrozen(r[col1 - 1])) {
+      r[col1 - 1] = {
         value: '',
         display: '',
         bg: '#ffffff',
@@ -378,7 +414,7 @@ export function createLiveWorkspaceServices(
         fontWeight: 'normal',
         numberFormat: 'General',
         validation: null
-      });
+      };
     }
     return r[col1 - 1];
   }
@@ -459,6 +495,7 @@ export function createLiveWorkspaceServices(
       getLastColumn: () => col + numCols - 1,
       getA1Notation: a1Local,
       getValues: () => {
+        loadSheetGrid(ss, sheet);
         const out: any[][] = [];
         for (let r = 0; r < numRows; r++) {
           const rowArr: any[] = [];
@@ -471,6 +508,7 @@ export function createLiveWorkspaceServices(
         return out;
       },
       getDisplayValues: () => {
+        loadSheetGrid(ss, sheet);
         const out: string[][] = [];
         for (let r = 0; r < numRows; r++) {
           const rowArr: string[] = [];
@@ -486,6 +524,7 @@ export function createLiveWorkspaceServices(
       getValue: () => api.getValues()[0]?.[0] ?? '',
       getDisplayValue: () => api.getDisplayValues()[0]?.[0] ?? '',
       setValues: (vals: any[][]) => {
+        loadSheetGrid(ss, sheet);
         const serialized = vals.map((rVals, ri) =>
           rVals.map((v, ci) => {
             const cell = ensureLocalCell(sheet, row + ri, col + ci);
@@ -508,6 +547,7 @@ export function createLiveWorkspaceServices(
       },
       setValue: (v: any) => api.setValues([[v]]),
       getBackgrounds: () => {
+        loadSheetGrid(ss, sheet);
         const out: string[][] = [];
         for (let r = 0; r < numRows; r++) {
           const rowArr: string[] = [];
@@ -519,6 +559,7 @@ export function createLiveWorkspaceServices(
         return out;
       },
       setBackground: (bg: string) => {
+        loadSheetGrid(ss, sheet);
         for (let r = 0; r < numRows; r++) {
           for (let c = 0; c < numCols; c++) ensureLocalCell(sheet, row + r, col + c).bg = bg;
         }
@@ -532,6 +573,7 @@ export function createLiveWorkspaceServices(
         return api;
       },
       setBackgrounds: (bgs: string[][]) => {
+        loadSheetGrid(ss, sheet);
         const rows = bgs.map((rVals, ri) => ({
           values: rVals.map((bg, ci) => {
             ensureLocalCell(sheet, row + ri, col + ci).bg = bg;
@@ -548,6 +590,7 @@ export function createLiveWorkspaceServices(
         return api;
       },
       getFontColors: () => {
+        loadSheetGrid(ss, sheet);
         const out: string[][] = [];
         for (let r = 0; r < numRows; r++) {
           const rowArr: string[] = [];
@@ -559,6 +602,7 @@ export function createLiveWorkspaceServices(
         return out;
       },
       setFontColor: (color: string) => {
+        loadSheetGrid(ss, sheet);
         for (let r = 0; r < numRows; r++) {
           for (let c = 0; c < numCols; c++) ensureLocalCell(sheet, row + r, col + c).fontColor = color;
         }
@@ -572,6 +616,7 @@ export function createLiveWorkspaceServices(
         return api;
       },
       setFontColors: (cs: string[][]) => {
+        loadSheetGrid(ss, sheet);
         const rows = cs.map((rVals, ri) => ({
           values: rVals.map((color, ci) => {
             ensureLocalCell(sheet, row + ri, col + ci).fontColor = color;
@@ -588,6 +633,7 @@ export function createLiveWorkspaceServices(
         return api;
       },
       setFontWeight: (w: string) => {
+        loadSheetGrid(ss, sheet);
         const bold = String(w || '').toLowerCase() === 'bold';
         for (let r = 0; r < numRows; r++) {
           for (let c = 0; c < numCols; c++) ensureLocalCell(sheet, row + r, col + c).fontWeight = w;
@@ -602,6 +648,7 @@ export function createLiveWorkspaceServices(
         return api;
       },
       getNumberFormats: () => {
+        loadSheetGrid(ss, sheet);
         const out: string[][] = [];
         for (let r = 0; r < numRows; r++) {
           const rowArr: string[] = [];
@@ -613,6 +660,7 @@ export function createLiveWorkspaceServices(
         return out;
       },
       setNumberFormat: (fmt: string) => {
+        loadSheetGrid(ss, sheet);
         for (let r = 0; r < numRows; r++) {
           for (let c = 0; c < numCols; c++) ensureLocalCell(sheet, row + r, col + c).numberFormat = fmt;
         }
@@ -626,6 +674,7 @@ export function createLiveWorkspaceServices(
         return api;
       },
       setNumberFormats: (fmts: string[][]) => {
+        loadSheetGrid(ss, sheet);
         const rows = fmts.map((rVals, ri) => ({
           values: rVals.map((fmt, ci) => {
             ensureLocalCell(sheet, row + ri, col + ci).numberFormat = fmt;
@@ -642,10 +691,12 @@ export function createLiveWorkspaceServices(
         return api;
       },
       getDataValidation: () => {
+        loadSheetGrid(ss, sheet);
         const cell = sheet.rows[row - 1]?.[col - 1];
         return buildValidationWrapper(ss, sheet, cell?.validation);
       },
       getDataValidations: () => {
+        loadSheetGrid(ss, sheet);
         const out: any[][] = [];
         for (let r = 0; r < numRows; r++) {
           const rowArr: any[] = [];

@@ -1,8 +1,5 @@
-import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+import { MessageChannel, receiveMessageOnPort, Worker } from 'node:worker_threads';
 
 export class GoogleWorkspaceError extends Error {
   public readonly statusCode: number;
@@ -22,8 +19,8 @@ export interface SyncHttpResponse {
   bodyBase64?: string;
 }
 
-const SYNC_FETCH_SCRIPT = `
-import fs from 'node:fs';
+const WORKER_FETCH_SCRIPT = `
+const { parentPort } = require('node:worker_threads');
 
 const ALLOWED_HOSTS = new Set([
   'www.googleapis.com',
@@ -32,63 +29,98 @@ const ALLOWED_HOSTS = new Set([
   'oauth2.googleapis.com'
 ]);
 
-const [inFile, outFile] = process.argv.slice(1);
-const raw = fs.readFileSync(inFile, 'utf8');
-const req = JSON.parse(raw);
+parentPort.on('message', async (msg) => {
+  const { req, sab, replyPort } = msg;
+  const sig = new Int32Array(sab);
+  const finish = (res) => {
+    try {
+      replyPort.postMessage(res);
+    } finally {
+      try { replyPort.close(); } catch {}
+      Atomics.store(sig, 0, 1);
+      Atomics.notify(sig, 0, 1);
+    }
+  };
 
-const writeOut = (obj) => {
-  fs.writeFileSync(outFile, JSON.stringify(obj), 'utf8');
-};
+  try {
+    let parsed;
+    try {
+      parsed = new URL(req.url);
+    } catch {
+      return finish({ ok: false, status: 400, contentType: 'text/plain', bodyText: 'Invalid URL' });
+    }
 
-let parsed;
-try {
-  parsed = new URL(req.url);
-} catch {
-  writeOut({ ok: false, status: 400, contentType: 'text/plain', bodyText: 'Invalid URL' });
-  process.exit(0);
-}
+    if (parsed.protocol !== 'https:' || !ALLOWED_HOSTS.has(parsed.hostname)) {
+      return finish({ ok: false, status: 403, contentType: 'text/plain', bodyText: 'Blocked host: ' + parsed.hostname });
+    }
 
-if (parsed.protocol !== 'https:' || !ALLOWED_HOSTS.has(parsed.hostname)) {
-  writeOut({ ok: false, status: 403, contentType: 'text/plain', bodyText: 'Blocked host: ' + parsed.hostname });
-  process.exit(0);
-}
+    const headers = Object.assign({}, req.headers || {});
+    if (req.token) {
+      headers['Authorization'] = 'Bearer ' + req.token;
+    }
 
-const headers = Object.assign({}, req.headers || {});
-if (req.token) {
-  headers['Authorization'] = 'Bearer ' + req.token;
-}
+    const init = {
+      method: req.method || 'GET',
+      headers
+    };
+    if (req.bodyBase64) {
+      init.body = Buffer.from(req.bodyBase64, 'base64');
+    } else if (typeof req.bodyText === 'string') {
+      init.body = req.bodyText;
+    }
 
-const init = {
-  method: req.method || 'GET',
-  headers
-};
-if (req.bodyBase64) {
-  init.body = Buffer.from(req.bodyBase64, 'base64');
-} else if (typeof req.bodyText === 'string') {
-  init.body = req.bodyText;
-}
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 110000);
+    init.signal = controller.signal;
 
-const resp = await fetch(parsed.toString(), init);
-const contentType = resp.headers.get('content-type') || 'application/octet-stream';
+    let resp;
+    try {
+      resp = await fetch(parsed.toString(), init);
+    } finally {
+      clearTimeout(timer);
+    }
 
-if (req.binary) {
-  const ab = await resp.arrayBuffer();
-  writeOut({
-    ok: resp.ok,
-    status: resp.status,
-    contentType,
-    bodyBase64: Buffer.from(ab).toString('base64')
-  });
-} else {
-  const bodyText = await resp.text();
-  writeOut({
-    ok: resp.ok,
-    status: resp.status,
-    contentType,
-    bodyText
-  });
-}
+    const contentType = resp.headers.get('content-type') || 'application/octet-stream';
+    if (req.binary) {
+      const ab = await resp.arrayBuffer();
+      return finish({
+        ok: resp.ok,
+        status: resp.status,
+        contentType,
+        bodyBase64: Buffer.from(ab).toString('base64')
+      });
+    }
+
+    const bodyText = await resp.text();
+    return finish({
+      ok: resp.ok,
+      status: resp.status,
+      contentType,
+      bodyText
+    });
+  } catch (err) {
+    return finish({
+      __workerError: (err && err.message) ? err.message : String(err)
+    });
+  }
+});
 `;
+
+let sharedFetchWorker: Worker | null = null;
+
+function getFetchWorker(): Worker {
+  if (sharedFetchWorker) return sharedFetchWorker;
+  const worker = new Worker(WORKER_FETCH_SCRIPT, { eval: true });
+  worker.unref();
+  worker.on('error', () => {
+    if (sharedFetchWorker === worker) sharedFetchWorker = null;
+  });
+  worker.on('exit', () => {
+    if (sharedFetchWorker === worker) sharedFetchWorker = null;
+  });
+  sharedFetchWorker = worker;
+  return worker;
+}
 
 export function syncGoogleRequest(
   token: string,
@@ -111,35 +143,32 @@ export function syncGoogleRequest(
     binary: !!opts.binary
   };
 
-  const id = crypto.randomBytes(8).toString('hex');
-  const tmpDir = os.tmpdir();
-  const inFile = path.join(tmpDir, `cc-gsync-in-${id}.json`);
-  const outFile = path.join(tmpDir, `cc-gsync-out-${id}.json`);
+  const worker = getFetchWorker();
+  const sab = new SharedArrayBuffer(4);
+  const sig = new Int32Array(sab);
+  const { port1, port2 } = new MessageChannel();
 
-  let rawOut = '';
+  let parsed: SyncHttpResponse & { __workerError?: string };
   try {
-    fs.writeFileSync(inFile, JSON.stringify(payload), 'utf8');
-    execFileSync(process.execPath, ['--input-type=module', '-e', SYNC_FETCH_SCRIPT, inFile, outFile], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      encoding: 'utf8',
-      maxBuffer: 8 * 1024 * 1024,
-      timeout: 120000
-    });
-    rawOut = fs.readFileSync(outFile, 'utf8');
+    worker.postMessage({ req: payload, sab, replyPort: port2 }, [port2]);
+    const waitStatus = Atomics.wait(sig, 0, 0, 120000);
+    if (waitStatus === 'timed-out') {
+      throw new GoogleWorkspaceError('Permintaan ke Google Workspace API timeout (120 detik).', 504);
+    }
+    const received = receiveMessageOnPort(port1);
+    if (!received || !received.message) {
+      throw new GoogleWorkspaceError('Respons tidak valid dari Google Workspace API worker.', 502);
+    }
+    parsed = received.message;
   } catch (err: any) {
-    const stderr = err?.stderr ? String(err.stderr).trim() : '';
-    const detail = stderr || err?.message || String(err);
-    throw new GoogleWorkspaceError('Gagal menghubungi Google Workspace API: ' + detail, 502);
+    if (err instanceof GoogleWorkspaceError) throw err;
+    throw new GoogleWorkspaceError('Gagal menghubungi Google Workspace API: ' + (err?.message || String(err)), 502);
   } finally {
-    try { fs.unlinkSync(inFile); } catch {}
-    try { fs.unlinkSync(outFile); } catch {}
+    try { port1.close(); } catch {}
   }
 
-  let parsed: SyncHttpResponse;
-  try {
-    parsed = JSON.parse(rawOut);
-  } catch {
-    throw new GoogleWorkspaceError('Respons tidak valid dari Google Workspace API.', 502);
+  if (parsed.__workerError) {
+    throw new GoogleWorkspaceError('Gagal menghubungi Google Workspace API: ' + parsed.__workerError, 502);
   }
 
   if (parsed.status === 401) {
