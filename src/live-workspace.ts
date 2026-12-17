@@ -1,4 +1,9 @@
-import { fetchGoogleJson, GoogleWorkspaceError, syncGoogleRequest } from './google-sync-client.js';
+import {
+  fetchGoogleJson,
+  GoogleWorkspaceError,
+  syncGoogleBatchRequests,
+  syncGoogleRequest
+} from './google-sync-client.js';
 
 export const LIVE_MIME_MAP = {
   GOOGLE_SHEETS: 'application/vnd.google-apps.spreadsheet',
@@ -36,7 +41,10 @@ interface LiveSheetState {
   maxCols: number;
   merges: Array<{ row: number; col: number; numRows: number; numCols: number }>;
   conditionalRules: any[];
+  protectedRanges: any[];
   loaded: boolean;
+  valuesLoaded: boolean;
+  formatsLoaded: boolean;
   rows: LiveCell[][];
 }
 
@@ -45,7 +53,38 @@ interface LiveSpreadsheetState {
   title: string;
   url: string;
   timeZone: string;
+  extrasLoaded: boolean;
   sheets: LiveSheetState[];
+}
+
+// Short-TTL cross-request Drive cache per user so consecutive dashboard calls (e.g. init -> run) skip redundant Drive scans
+const DRIVE_CACHE_TTL_MS = 45_000;
+const DRIVE_CACHE_MAX = 600;
+const globalDriveCache = new Map<string, { value: any; expiresAt: number }>();
+
+function getGlobalDriveCache(key: string): any | undefined {
+  const entry = globalDriveCache.get(key);
+  if (!entry) return undefined;
+  if (entry.expiresAt <= Date.now()) {
+    globalDriveCache.delete(key);
+    return undefined;
+  }
+  return entry.value;
+}
+
+function setGlobalDriveCache(key: string, value: any) {
+  if (globalDriveCache.size >= DRIVE_CACHE_MAX) {
+    const oldest = globalDriveCache.keys().next().value;
+    if (oldest) globalDriveCache.delete(oldest);
+  }
+  globalDriveCache.set(key, { value, expiresAt: Date.now() + DRIVE_CACHE_TTL_MS });
+}
+
+function invalidateGlobalDriveCacheForUser(userKey: string) {
+  const prefix = `${userKey}::`;
+  for (const k of Array.from(globalDriveCache.keys())) {
+    if (k.startsWith(prefix)) globalDriveCache.delete(k);
+  }
 }
 
 function colIndexToLetter(col1: number): string {
@@ -59,7 +98,11 @@ function colIndexToLetter(col1: number): string {
   return letter || 'A';
 }
 
-function parseA1Notation(a1: string, maxRows: number, maxCols: number): { sheetName?: string; row: number; col: number; numRows: number; numCols: number } {
+function parseA1Notation(
+  a1: string,
+  maxRows: number,
+  maxCols: number
+): { sheetName?: string; row: number; col: number; numRows: number; numCols: number } {
   let sheetName: string | undefined;
   let clean = a1.trim();
   const bangIdx = clean.indexOf('!');
@@ -101,9 +144,13 @@ function rgbObjToHex(c?: { red?: number; green?: number; blue?: number } | null,
 
 function hexToRgbObj(hex: string): { red: number; green: number; blue: number } {
   const clean = String(hex || '#ffffff').replace('#', '').trim();
-  const full = clean.length === 3
-    ? clean.split('').map(ch => ch + ch).join('')
-    : clean.padEnd(6, '0').slice(0, 6);
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map(ch => ch + ch)
+          .join('')
+      : clean.padEnd(6, '0').slice(0, 6);
   return {
     red: parseInt(full.slice(0, 2), 16) / 255,
     green: parseInt(full.slice(2, 4), 16) / 255,
@@ -125,6 +172,28 @@ function sheetsSerialToDate(serial: number): Date {
   );
 }
 
+function isLikelyFormattedDate(raw: number, formatted: string): boolean {
+  if (!formatted) return false;
+  const s = formatted.trim();
+  if (raw >= 0 && raw < 1 && /^\d{1,2}:\d{2}(:\d{2})?(\s?[AP]M)?$/i.test(s)) {
+    return true;
+  }
+  if (raw >= 29221 && raw <= 73050) {
+    if (/\d\/\d/.test(s)) return true;
+    if (/\d[-]\d|\d[-][A-Za-z]{3}/i.test(s)) return true;
+    if (/:\d{2}/.test(s)) return true;
+    if (
+      /\b(jan|feb|mar|apr|mei|may|jun|jul|agu|aug|sep|okt|oct|nov|des|dec|januari|februari|maret|april|juni|juli|agustus|september|oktober|november|desember)\b/i.test(
+        s
+      ) &&
+      /\d/.test(s)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function formatDateInJakarta(d: Date, pattern: string): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Jakarta',
@@ -141,11 +210,9 @@ function formatDateInJakarta(d: Date, pattern: string): string {
   const yyyy = map.year || String(d.getFullYear());
   const MM = map.month || String(d.getMonth() + 1).padStart(2, '0');
   const dd = map.day || String(d.getDate()).padStart(2, '0');
-  const HH = map.hour === '24' ? '00' : (map.hour || '00');
+  const HH = map.hour === '24' ? '00' : map.hour || '00';
   const mm = map.minute || '00';
   const ss = map.second || '00';
-  const m1 = Number(MM);
-  const d1 = Number(dd);
   if (pattern === 'dd/MM/yyyy') return `${dd}/${MM}/${yyyy}`;
   return `${yyyy}-${MM}-${dd} ${HH}:${mm}:${ss}`;
 }
@@ -153,22 +220,36 @@ function formatDateInJakarta(d: Date, pattern: string): string {
 export function createLiveWorkspaceServices(
   accessToken: string,
   userEmail: string,
-  wrapBlob: (bytes: Buffer, contentType: string, name: string) => any
+  wrapBlob: (bytes: Buffer, contentType: string, name: string) => any,
+  userKey = userEmail
 ) {
   const ssCache = new Map<string, LiveSpreadsheetState>();
   const fileMetaCache = new Map<string, any>();
 
   function driveGet(fileId: string) {
     if (fileMetaCache.has(fileId)) return fileMetaCache.get(fileId);
+    const cacheKey = `${userKey}::get::${fileId}`;
+    const cached = getGlobalDriveCache(cacheKey);
+    if (cached) {
+      fileMetaCache.set(fileId, cached);
+      return cached;
+    }
     const url =
       `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}` +
       `?supportsAllDrives=true&fields=id,name,mimeType,modifiedTime,createdTime,webViewLink,shortcutDetails`;
     const f = fetchGoogleJson<any>(accessToken, url);
     fileMetaCache.set(fileId, f);
+    setGlobalDriveCache(cacheKey, f);
     return f;
   }
 
   function driveListAll(q: string, pageSize = 1000): any[] {
+    const cacheKey = `${userKey}::list::${pageSize}::${q}`;
+    const cached = getGlobalDriveCache(cacheKey);
+    if (cached) {
+      cached.forEach((it: any) => fileMetaCache.set(it.id, it));
+      return cached;
+    }
     const out: any[] = [];
     let pageToken: string | undefined;
     let guard = 0;
@@ -188,6 +269,8 @@ export function createLiveWorkspaceServices(
       if (Array.isArray(res.files)) out.push(...res.files);
       pageToken = res.nextPageToken;
     } while (pageToken && guard++ < 25);
+    out.forEach(it => fileMetaCache.set(it.id, it));
+    setGlobalDriveCache(cacheKey, out);
     return out;
   }
 
@@ -216,11 +299,25 @@ export function createLiveWorkspaceServices(
           { method: 'PATCH', body: { trashed: !!t } }
         );
         fileMetaCache.delete(meta.id);
+        invalidateGlobalDriveCacheForUser(userKey);
       },
-      setSharing: (_access: string, _permission: string) => fileApi,
+      setSharing: (access: string, permission: string) => {
+        if (access === 'ANYONE_WITH_LINK' || access === 'ANYONE') {
+          try {
+            fetchGoogleJson(
+              accessToken,
+              `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(meta.id)}/permissions?supportsAllDrives=true`,
+              { method: 'POST', body: { role: permission === 'EDIT' ? 'writer' : 'reader', type: 'anyone' } }
+            );
+          } catch {
+            // ignore permission errors on restricted Workspace domains
+          }
+        }
+        return fileApi;
+      },
       getBlob: () => {
         if (String(meta.mimeType || '').startsWith('application/vnd.google-apps.')) {
-          const exportMime = meta.mimeType === LIVE_MIME_MAP.GOOGLE_DOCS ? 'application/pdf' : 'application/pdf';
+          const exportMime = 'application/pdf';
           const resp = syncGoogleRequest(
             accessToken,
             `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(meta.id)}/export?mimeType=${encodeURIComponent(exportMime)}`,
@@ -233,7 +330,11 @@ export function createLiveWorkspaceServices(
           `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(meta.id)}?alt=media&supportsAllDrives=true`,
           { binary: true }
         );
-        return wrapBlob(Buffer.from(resp.bodyBase64 || '', 'base64'), resp.contentType || meta.mimeType || 'application/octet-stream', meta.name || 'file');
+        return wrapBlob(
+          Buffer.from(resp.bodyBase64 || '', 'base64'),
+          resp.contentType || meta.mimeType || 'application/octet-stream',
+          meta.name || 'file'
+        );
       }
     };
     return fileApi;
@@ -246,30 +347,35 @@ export function createLiveWorkspaceServices(
       getName: () => meta.name || '',
       getUrl: () => meta.webViewLink || `https://drive.google.com/drive/folders/${folderId}`,
       getFolders: () => {
-        const items = driveListAll(`'${folderId}' in parents and trashed = false and mimeType = '${LIVE_MIME_MAP.FOLDER}'`);
-        items.forEach(it => fileMetaCache.set(it.id, it));
+        const items = driveListAll(
+          `'${folderId}' in parents and trashed = false and mimeType = '${LIVE_MIME_MAP.FOLDER}'`
+        );
         return makeIterator(items.map(wrapFolder));
       },
       getFoldersByName: (name: string) => {
         const escaped = String(name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-        const items = driveListAll(`'${folderId}' in parents and trashed = false and mimeType = '${LIVE_MIME_MAP.FOLDER}' and name = '${escaped}'`);
-        items.forEach(it => fileMetaCache.set(it.id, it));
+        const items = driveListAll(
+          `'${folderId}' in parents and trashed = false and mimeType = '${LIVE_MIME_MAP.FOLDER}' and name = '${escaped}'`
+        );
         return makeIterator(items.map(wrapFolder));
       },
       getFiles: () => {
-        const items = driveListAll(`'${folderId}' in parents and trashed = false and mimeType != '${LIVE_MIME_MAP.FOLDER}'`);
-        items.forEach(it => fileMetaCache.set(it.id, it));
+        const items = driveListAll(
+          `'${folderId}' in parents and trashed = false and mimeType != '${LIVE_MIME_MAP.FOLDER}'`
+        );
         return makeIterator(items.map(wrapFile));
       },
       getFilesByName: (name: string) => {
         const escaped = String(name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-        const items = driveListAll(`'${folderId}' in parents and trashed = false and mimeType != '${LIVE_MIME_MAP.FOLDER}' and name = '${escaped}'`);
-        items.forEach(it => fileMetaCache.set(it.id, it));
+        const items = driveListAll(
+          `'${folderId}' in parents and trashed = false and mimeType != '${LIVE_MIME_MAP.FOLDER}' and name = '${escaped}'`
+        );
         return makeIterator(items.map(wrapFile));
       },
       getFilesByType: (mimeType: string) => {
-        const items = driveListAll(`'${folderId}' in parents and trashed = false and mimeType = '${mimeType}'`);
-        items.forEach(it => fileMetaCache.set(it.id, it));
+        const items = driveListAll(
+          `'${folderId}' in parents and trashed = false and mimeType = '${mimeType}'`
+        );
         return makeIterator(items.map(wrapFile));
       },
       createFile: (blobOrName: any, content?: string, mime?: string) => {
@@ -280,7 +386,10 @@ export function createLiveWorkspaceServices(
         const boundary = 'cc_boundary_' + Date.now();
         const metaPart = JSON.stringify({ name: fileName, parents: [folderId], mimeType: fileMime });
         const bodyBuf = Buffer.concat([
-          Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metaPart}\r\n--${boundary}\r\nContent-Type: ${fileMime}\r\n\r\n`, 'utf8'),
+          Buffer.from(
+            `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metaPart}\r\n--${boundary}\r\nContent-Type: ${fileMime}\r\n\r\n`,
+            'utf8'
+          ),
           bytes,
           Buffer.from(`\r\n--${boundary}--`, 'utf8')
         ]);
@@ -295,6 +404,7 @@ export function createLiveWorkspaceServices(
         );
         const created = resp.bodyText ? JSON.parse(resp.bodyText) : {};
         fileMetaCache.set(created.id, created);
+        invalidateGlobalDriveCacheForUser(userKey);
         return wrapFile(created);
       }
     };
@@ -321,84 +431,219 @@ export function createLiveWorkspaceServices(
       if (oldest && oldest !== sheet) {
         oldest.rows = [];
         oldest.loaded = false;
+        oldest.valuesLoaded = false;
+        oldest.formatsLoaded = false;
       }
     }
   }
 
-  function loadSheetGrid(ss: LiveSpreadsheetState, sheet: LiveSheetState) {
-    if (sheet.loaded) {
-      touchLoadedSheet(sheet);
-      return;
-    }
-    const rangeParam = `'${sheet.title.replace(/'/g, "''")}'`;
-    const url =
-      `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(ss.id)}` +
-      `?ranges=${encodeURIComponent(rangeParam)}&includeGridData=true` +
-      `&fields=sheets(data(rowData(values(effectiveValue,formattedValue,effectiveFormat(backgroundColor,textFormat(foregroundColor,bold),numberFormat),dataValidation))))`;
-    const data = fetchGoogleJson<any>(accessToken, url);
-    const rowData: any[] = data?.sheets?.[0]?.data?.[0]?.rowData || [];
-    sheet.rows = rowData.map(r => {
-      const vals: any[] = r.values || [];
-      return vals.map(cell => {
-        if (!cell || (!cell.effectiveValue && cell.formattedValue === undefined && !cell.effectiveFormat && !cell.dataValidation)) {
-          return EMPTY_CELL;
+  function applySheetValueArrays(sheet: LiveSheetState, rawRows: any[][], dispRows: any[][]) {
+    const numRows = Math.max(rawRows.length, dispRows.length);
+    const outRows: LiveCell[][] = new Array(numRows);
+    for (let r = 0; r < numRows; r++) {
+      const rRaw = rawRows[r] || [];
+      const rDisp = dispRows[r] || [];
+      const numCols = Math.max(rRaw.length, rDisp.length);
+      if (numCols === 0) {
+        outRows[r] = [];
+        continue;
+      }
+      const rowCells: LiveCell[] = new Array(numCols);
+      for (let c = 0; c < numCols; c++) {
+        const raw = c < rRaw.length ? rRaw[c] : '';
+        const disp = c < rDisp.length ? rDisp[c] : '';
+        if ((raw === undefined || raw === null || raw === '') && (disp === undefined || disp === null || disp === '')) {
+          rowCells[c] = EMPTY_CELL;
+          continue;
         }
-        const eff = cell.effectiveValue || {};
-        const fmtType = cell.effectiveFormat?.numberFormat?.type || '';
-        let value: any = '';
-        if (eff.numberValue !== undefined) {
-          if (fmtType === 'DATE' || fmtType === 'DATE_TIME' || fmtType === 'TIME') {
-            value = sheetsSerialToDate(Number(eff.numberValue));
-          } else {
-            value = Number(eff.numberValue);
-          }
-        } else if (eff.boolValue !== undefined) {
-          value = Boolean(eff.boolValue);
-        } else if (eff.stringValue !== undefined) {
-          value = String(eff.stringValue);
+        let value: any = raw ?? '';
+        const dispStr = disp !== undefined && disp !== null ? String(disp) : '';
+        if (typeof raw === 'number' && isLikelyFormattedDate(raw, dispStr)) {
+          value = sheetsSerialToDate(raw);
         }
         const display =
-          cell.formattedValue !== undefined
-            ? String(cell.formattedValue)
+          dispStr !== ''
+            ? dispStr
             : value instanceof Date
             ? formatDateInJakarta(value, 'dd/MM/yyyy')
             : String(value ?? '');
+        rowCells[c] = {
+          value,
+          display,
+          bg: '#ffffff',
+          fontColor: '#0f172a',
+          fontWeight: 'normal',
+          numberFormat: 'General',
+          validation: null
+        };
+      }
+      outRows[r] = rowCells;
+    }
+    sheet.rows = outRows;
+    sheet.valuesLoaded = true;
+    sheet.loaded = true;
+    sheet.formatsLoaded = false;
+    touchLoadedSheet(sheet);
+  }
+
+  function fetchBatchSheetValues(ss: LiveSpreadsheetState, sheetsToFetch: LiveSheetState[]) {
+    const paramsBase = sheetsToFetch
+      .map(s => `ranges=${encodeURIComponent("'" + s.title.replace(/'/g, "''") + "'")}`)
+      .join('&');
+    const urlUnformatted = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(ss.id)}/values:batchGet?${paramsBase}&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`;
+    const urlFormatted = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(ss.id)}/values:batchGet?${paramsBase}&valueRenderOption=FORMATTED_VALUE`;
+
+    const [respUnf, respFmt] = syncGoogleBatchRequests([
+      { token: accessToken, url: urlUnformatted },
+      { token: accessToken, url: urlFormatted }
+    ]);
+    const dataUnf = respUnf.bodyText ? JSON.parse(respUnf.bodyText) : {};
+    const dataFmt = respFmt.bodyText ? JSON.parse(respFmt.bodyText) : {};
+    const vRangesUnf: any[] = dataUnf.valueRanges || [];
+    const vRangesFmt: any[] = dataFmt.valueRanges || [];
+
+    for (let i = 0; i < sheetsToFetch.length; i++) {
+      const sh = sheetsToFetch[i];
+      const rawRows: any[][] = vRangesUnf[i]?.values || [];
+      const dispRows: any[][] = vRangesFmt[i]?.values || [];
+      applySheetValueArrays(sh, rawRows, dispRows);
+    }
+  }
+
+  function loadSheetValues(ss: LiveSpreadsheetState, targetSheet: LiveSheetState) {
+    if (targetSheet.valuesLoaded) {
+      touchLoadedSheet(targetSheet);
+      return;
+    }
+    // Prefetch sibling visible sheets in ONE parallel values:batchGet round-trip so multi-tab tools (CAR/SR/ARFI/PAC/RMD) run in ~150ms per workbook
+    const batch: LiveSheetState[] = [targetSheet];
+    let totalCells = Math.max(1, targetSheet.maxRows) * Math.max(1, targetSheet.maxCols);
+    if (totalCells <= 250_000) {
+      for (const s of ss.sheets) {
+        if (s === targetSheet || s.valuesLoaded || s.hidden) continue;
+        const cells = Math.max(1, s.maxRows) * Math.max(1, s.maxCols);
+        if (cells > 250_000) continue;
+        if (batch.length >= 10 || totalCells + cells > 600_000) break;
+        batch.push(s);
+        totalCells += cells;
+      }
+    }
+
+    try {
+      fetchBatchSheetValues(ss, batch);
+    } catch (err) {
+      if (batch.length > 1) {
+        // Retry with target sheet alone if sibling sheet failed
+        fetchBatchSheetValues(ss, [targetSheet]);
+      } else {
+        throw err;
+      }
+    }
+  }
+
+  function loadSheetFormats(ss: LiveSpreadsheetState, sheet: LiveSheetState) {
+    loadSheetValues(ss, sheet);
+    if (sheet.formatsLoaded) {
+      touchLoadedSheet(sheet);
+      return;
+    }
+    const maxPopulatedCols = sheet.rows.reduce((m, r) => Math.max(m, r.length), 0);
+    const fetchRows = Math.max(1, Math.min(sheet.maxRows, Math.max(sheet.rows.length + 5, 20)));
+    const fetchCols = Math.max(1, Math.min(sheet.maxCols, Math.max(maxPopulatedCols, 26)));
+    const rangeA1 = `'${sheet.title.replace(/'/g, "''")}'!A1:${colIndexToLetter(fetchCols)}${fetchRows}`;
+    const url =
+      `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(ss.id)}` +
+      `?ranges=${encodeURIComponent(rangeA1)}&includeGridData=true` +
+      `&fields=sheets(data(rowData(values(effectiveFormat(backgroundColor,textFormat(foregroundColor,bold),numberFormat),dataValidation))))`;
+    const data = fetchGoogleJson<any>(accessToken, url);
+    const rowData: any[] = data?.sheets?.[0]?.data?.[0]?.rowData || [];
+    for (let r = 0; r < rowData.length; r++) {
+      const vals: any[] = rowData[r]?.values || [];
+      if (!vals.length) continue;
+      while (sheet.rows.length <= r) sheet.rows.push([]);
+      const rowArr = sheet.rows[r];
+      for (let c = 0; c < vals.length; c++) {
+        const cellMeta = vals[c];
+        if (!cellMeta || (!cellMeta.effectiveFormat && !cellMeta.dataValidation)) continue;
+        const bg = rgbObjToHex(cellMeta.effectiveFormat?.backgroundColor, '#ffffff');
+        const fontColor = rgbObjToHex(cellMeta.effectiveFormat?.textFormat?.foregroundColor, '#0f172a');
+        const fontWeight = cellMeta.effectiveFormat?.textFormat?.bold ? 'bold' : 'normal';
+        const numberFormat = cellMeta.effectiveFormat?.numberFormat?.pattern || 'General';
 
         let validation: LiveValidationRule | null = null;
-        if (cell.dataValidation?.condition) {
-          const cond = cell.dataValidation.condition;
+        if (cellMeta.dataValidation?.condition) {
+          const cond = cellMeta.dataValidation.condition;
           if (cond.type === 'ONE_OF_LIST') {
             validation = {
               criteriaType: 'VALUE_IN_LIST',
               criteriaValues: [(cond.values || []).map((v: any) => v.userEnteredValue || ''), true],
-              allowInvalid: !cell.dataValidation.strict
+              allowInvalid: !cellMeta.dataValidation.strict
             };
           } else if (cond.type === 'ONE_OF_RANGE') {
             const formula = String(cond.values?.[0]?.userEnteredValue || '').replace(/^=/, '');
             validation = {
               criteriaType: 'VALUE_IN_RANGE',
               criteriaValues: [formula],
-              allowInvalid: !cell.dataValidation.strict
+              allowInvalid: !cellMeta.dataValidation.strict
             };
           }
         }
 
-        return {
-          value,
-          display,
-          bg: rgbObjToHex(cell.effectiveFormat?.backgroundColor, '#ffffff'),
-          fontColor: rgbObjToHex(cell.effectiveFormat?.textFormat?.foregroundColor, '#0f172a'),
-          fontWeight: cell.effectiveFormat?.textFormat?.bold ? 'bold' : 'normal',
-          numberFormat: cell.effectiveFormat?.numberFormat?.pattern || 'General',
-          validation
-        };
-      });
-    });
-    sheet.loaded = true;
+        const isDefault =
+          bg === '#ffffff' &&
+          fontColor === '#0f172a' &&
+          fontWeight === 'normal' &&
+          numberFormat === 'General' &&
+          !validation;
+        if (isDefault) continue;
+
+        while (rowArr.length <= c) rowArr.push(EMPTY_CELL);
+        if (rowArr[c] === EMPTY_CELL || Object.isFrozen(rowArr[c])) {
+          rowArr[c] = {
+            value: '',
+            display: '',
+            bg,
+            fontColor,
+            fontWeight,
+            numberFormat,
+            validation
+          };
+        } else {
+          rowArr[c].bg = bg;
+          rowArr[c].fontColor = fontColor;
+          rowArr[c].fontWeight = fontWeight;
+          rowArr[c].numberFormat = numberFormat;
+          rowArr[c].validation = validation;
+        }
+      }
+    }
+    sheet.formatsLoaded = true;
     touchLoadedSheet(sheet);
   }
 
-  function ensureLocalCell(sheet: LiveSheetState, row1: number, col1: number): LiveCell {
+  function loadSheetExtras(ss: LiveSpreadsheetState) {
+    if (ss.extrasLoaded) return;
+    const url =
+      `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(ss.id)}` +
+      `?fields=sheets(properties(sheetId),conditionalFormats,protectedRanges)`;
+    const data = fetchGoogleJson<any>(accessToken, url);
+    const apiSheets: any[] = data?.sheets || [];
+    const byId = new Map<number, any>();
+    for (const as of apiSheets) {
+      if (as?.properties?.sheetId !== undefined) {
+        byId.set(as.properties.sheetId, as);
+      }
+    }
+    for (const sh of ss.sheets) {
+      const as = byId.get(sh.sheetId);
+      sh.conditionalRules = as?.conditionalFormats || [];
+      sh.protectedRanges = as?.protectedRanges || [];
+    }
+    ss.extrasLoaded = true;
+  }
+
+  function ensureLocalCell(ss: LiveSpreadsheetState, sheet: LiveSheetState, row1: number, col1: number): LiveCell {
+    if (!sheet.valuesLoaded) loadSheetValues(ss, sheet);
     touchLoadedSheet(sheet);
     while (sheet.rows.length < row1) sheet.rows.push([]);
     const r = sheet.rows[row1 - 1];
@@ -427,7 +672,11 @@ export function createLiveWorkspaceServices(
     return wrapRange(ss, targetSheet, parsed.row, parsed.col, parsed.numRows, parsed.numCols);
   }
 
-  function buildValidationWrapper(ss: LiveSpreadsheetState, sheet: LiveSheetState, rule: LiveValidationRule | null | undefined) {
+  function buildValidationWrapper(
+    ss: LiveSpreadsheetState,
+    sheet: LiveSheetState,
+    rule: LiveValidationRule | null | undefined
+  ) {
     if (!rule) return null;
     const resolveCriteriaValues = () => {
       if (rule.criteriaType === 'VALUE_IN_RANGE' && typeof rule.criteriaValues[0] === 'string') {
@@ -460,16 +709,130 @@ export function createLiveWorkspaceServices(
   }
 
   function batchUpdateSheet(ssId: string, requests: any[]) {
-    if (!requests.length) return;
-    fetchGoogleJson(
+    if (!requests.length) return null;
+    return fetchGoogleJson(
       accessToken,
       `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(ssId)}:batchUpdate`,
       { method: 'POST', body: { requests } }
     );
   }
 
-  function wrapRange(ss: LiveSpreadsheetState, sheet: LiveSheetState, row: number, col: number, numRows: number, numCols: number): any {
-    loadSheetGrid(ss, sheet);
+  function wrapProtectionRecord(ss: LiveSpreadsheetState, sheet: LiveSheetState, rec: any) {
+    const r = rec.range || {};
+    const startRow = (r.startRowIndex || 0) + 1;
+    const startCol = (r.startColumnIndex || 0) + 1;
+    const numRows = r.endRowIndex !== undefined ? Math.max(1, r.endRowIndex - (r.startRowIndex || 0)) : Math.max(1, sheet.maxRows);
+    const numCols = r.endColumnIndex !== undefined ? Math.max(1, r.endColumnIndex - (r.startColumnIndex || 0)) : Math.max(1, sheet.maxCols);
+
+    rec.editors = rec.editors || { users: [userEmail] };
+    rec.editors.users = rec.editors.users || [userEmail];
+
+    const protApi: any = {
+      getDescription: () => rec.description || '',
+      setDescription: (d: string) => {
+        rec.description = d;
+        if (rec.protectedRangeId !== undefined && rec.protectedRangeId !== null) {
+          batchUpdateSheet(ss.id, [{
+            updateProtectedRange: {
+              protectedRange: { protectedRangeId: rec.protectedRangeId, description: d },
+              fields: 'description'
+            }
+          }]);
+        }
+        return protApi;
+      },
+      getRange: () => wrapRange(ss, sheet, startRow, startCol, numRows, numCols),
+      getEditors: () => (rec.editors?.users || []).map((e: string) => ({ getEmail: () => e })),
+      removeEditors: (emails: any[]) => {
+        const set = new Set(emails.map(e => (typeof e === 'string' ? e : e.getEmail())));
+        rec.editors.users = (rec.editors.users || []).filter((e: string) => !set.has(e));
+        if (rec.protectedRangeId !== undefined && rec.protectedRangeId !== null) {
+          try {
+            batchUpdateSheet(ss.id, [{
+              updateProtectedRange: {
+                protectedRange: {
+                  protectedRangeId: rec.protectedRangeId,
+                  editors: { users: rec.editors.users, domainUsersCanEdit: !!rec.editors.domainUsersCanEdit }
+                },
+                fields: 'editors'
+              }
+            }]);
+          } catch {
+            // ignore editor permission errors
+          }
+        }
+        return protApi;
+      },
+      addEditor: (email: any) => {
+        const e = typeof email === 'string' ? email : email.getEmail();
+        if (!rec.editors.users.includes(e)) rec.editors.users.push(e);
+        if (rec.protectedRangeId !== undefined && rec.protectedRangeId !== null) {
+          try {
+            batchUpdateSheet(ss.id, [{
+              updateProtectedRange: {
+                protectedRange: {
+                  protectedRangeId: rec.protectedRangeId,
+                  editors: { users: rec.editors.users, domainUsersCanEdit: !!rec.editors.domainUsersCanEdit }
+                },
+                fields: 'editors'
+              }
+            }]);
+          } catch {
+            // ignore editor permission errors
+          }
+        }
+        return protApi;
+      },
+      setDomainEdit: (editable: boolean) => {
+        rec.editors.domainUsersCanEdit = !!editable;
+        if (rec.protectedRangeId !== undefined && rec.protectedRangeId !== null) {
+          try {
+            batchUpdateSheet(ss.id, [{
+              updateProtectedRange: {
+                protectedRange: {
+                  protectedRangeId: rec.protectedRangeId,
+                  editors: { users: rec.editors.users, domainUsersCanEdit: !!editable }
+                },
+                fields: 'editors'
+              }
+            }]);
+          } catch {
+            // non-Workspace or non-admin accounts reject domainUsersCanEdit — safe to ignore
+          }
+        }
+        return protApi;
+      },
+      setWarningOnly: (w: boolean) => {
+        rec.warningOnly = !!w;
+        if (rec.protectedRangeId !== undefined && rec.protectedRangeId !== null) {
+          batchUpdateSheet(ss.id, [{
+            updateProtectedRange: {
+              protectedRange: { protectedRangeId: rec.protectedRangeId, warningOnly: !!w },
+              fields: 'warningOnly'
+            }
+          }]);
+        }
+        return protApi;
+      },
+      remove: () => {
+        if (rec.protectedRangeId !== undefined && rec.protectedRangeId !== null) {
+          batchUpdateSheet(ss.id, [{ deleteProtectedRange: { protectedRangeId: rec.protectedRangeId } }]);
+        }
+        const idx = sheet.protectedRanges.indexOf(rec);
+        if (idx >= 0) sheet.protectedRanges.splice(idx, 1);
+      }
+    };
+    return protApi;
+  }
+
+  function wrapRange(
+    ss: LiveSpreadsheetState,
+    sheet: LiveSheetState,
+    row: number,
+    col: number,
+    numRows: number,
+    numCols: number
+  ): any {
     const sheetProxy = wrapSheet(ss, sheet);
     const a1Local = () => {
       const start = colIndexToLetter(col) + row;
@@ -486,6 +849,8 @@ export function createLiveWorkspaceServices(
     });
 
     const api: any = {
+      __gridRange: gridRange,
+      __sheet: sheet,
       getSheet: () => sheetProxy,
       getRow: () => row,
       getColumn: () => col,
@@ -495,7 +860,7 @@ export function createLiveWorkspaceServices(
       getLastColumn: () => col + numCols - 1,
       getA1Notation: a1Local,
       getValues: () => {
-        loadSheetGrid(ss, sheet);
+        loadSheetValues(ss, sheet);
         const out: any[][] = [];
         for (let r = 0; r < numRows; r++) {
           const rowArr: any[] = [];
@@ -508,7 +873,7 @@ export function createLiveWorkspaceServices(
         return out;
       },
       getDisplayValues: () => {
-        loadSheetGrid(ss, sheet);
+        loadSheetValues(ss, sheet);
         const out: string[][] = [];
         for (let r = 0; r < numRows; r++) {
           const rowArr: string[] = [];
@@ -524,10 +889,10 @@ export function createLiveWorkspaceServices(
       getValue: () => api.getValues()[0]?.[0] ?? '',
       getDisplayValue: () => api.getDisplayValues()[0]?.[0] ?? '',
       setValues: (vals: any[][]) => {
-        loadSheetGrid(ss, sheet);
+        loadSheetValues(ss, sheet);
         const serialized = vals.map((rVals, ri) =>
           rVals.map((v, ci) => {
-            const cell = ensureLocalCell(sheet, row + ri, col + ci);
+            const cell = ensureLocalCell(ss, sheet, row + ri, col + ci);
             cell.value = v;
             if (v instanceof Date) {
               const str = formatDateInJakarta(v, 'dd/MM/yyyy');
@@ -547,7 +912,7 @@ export function createLiveWorkspaceServices(
       },
       setValue: (v: any) => api.setValues([[v]]),
       getBackgrounds: () => {
-        loadSheetGrid(ss, sheet);
+        loadSheetFormats(ss, sheet);
         const out: string[][] = [];
         for (let r = 0; r < numRows; r++) {
           const rowArr: string[] = [];
@@ -559,38 +924,42 @@ export function createLiveWorkspaceServices(
         return out;
       },
       setBackground: (bg: string) => {
-        loadSheetGrid(ss, sheet);
-        for (let r = 0; r < numRows; r++) {
-          for (let c = 0; c < numCols; c++) ensureLocalCell(sheet, row + r, col + c).bg = bg;
-        }
-        batchUpdateSheet(ss.id, [{
-          repeatCell: {
-            range: gridRange(),
-            cell: { userEnteredFormat: { backgroundColor: hexToRgbObj(bg) } },
-            fields: 'userEnteredFormat.backgroundColor'
+        if (sheet.valuesLoaded) {
+          for (let r = 0; r < numRows; r++) {
+            for (let c = 0; c < numCols; c++) ensureLocalCell(ss, sheet, row + r, col + c).bg = bg;
           }
-        }]);
+        }
+        batchUpdateSheet(ss.id, [
+          {
+            repeatCell: {
+              range: gridRange(),
+              cell: { userEnteredFormat: { backgroundColor: hexToRgbObj(bg) } },
+              fields: 'userEnteredFormat.backgroundColor'
+            }
+          }
+        ]);
         return api;
       },
       setBackgrounds: (bgs: string[][]) => {
-        loadSheetGrid(ss, sheet);
         const rows = bgs.map((rVals, ri) => ({
           values: rVals.map((bg, ci) => {
-            ensureLocalCell(sheet, row + ri, col + ci).bg = bg;
+            if (sheet.valuesLoaded) ensureLocalCell(ss, sheet, row + ri, col + ci).bg = bg;
             return { userEnteredFormat: { backgroundColor: hexToRgbObj(bg) } };
           })
         }));
-        batchUpdateSheet(ss.id, [{
-          updateCells: {
-            range: gridRange(),
-            rows,
-            fields: 'userEnteredFormat.backgroundColor'
+        batchUpdateSheet(ss.id, [
+          {
+            updateCells: {
+              range: gridRange(),
+              rows,
+              fields: 'userEnteredFormat.backgroundColor'
+            }
           }
-        }]);
+        ]);
         return api;
       },
       getFontColors: () => {
-        loadSheetGrid(ss, sheet);
+        loadSheetFormats(ss, sheet);
         const out: string[][] = [];
         for (let r = 0; r < numRows; r++) {
           const rowArr: string[] = [];
@@ -602,53 +971,60 @@ export function createLiveWorkspaceServices(
         return out;
       },
       setFontColor: (color: string) => {
-        loadSheetGrid(ss, sheet);
-        for (let r = 0; r < numRows; r++) {
-          for (let c = 0; c < numCols; c++) ensureLocalCell(sheet, row + r, col + c).fontColor = color;
-        }
-        batchUpdateSheet(ss.id, [{
-          repeatCell: {
-            range: gridRange(),
-            cell: { userEnteredFormat: { textFormat: { foregroundColor: hexToRgbObj(color) } } },
-            fields: 'userEnteredFormat.textFormat.foregroundColor'
+        if (sheet.valuesLoaded) {
+          for (let r = 0; r < numRows; r++) {
+            for (let c = 0; c < numCols; c++) ensureLocalCell(ss, sheet, row + r, col + c).fontColor = color;
           }
-        }]);
+        }
+        batchUpdateSheet(ss.id, [
+          {
+            repeatCell: {
+              range: gridRange(),
+              cell: { userEnteredFormat: { textFormat: { foregroundColor: hexToRgbObj(color) } } },
+              fields: 'userEnteredFormat.textFormat.foregroundColor'
+            }
+          }
+        ]);
         return api;
       },
       setFontColors: (cs: string[][]) => {
-        loadSheetGrid(ss, sheet);
         const rows = cs.map((rVals, ri) => ({
           values: rVals.map((color, ci) => {
-            ensureLocalCell(sheet, row + ri, col + ci).fontColor = color;
+            if (sheet.valuesLoaded) ensureLocalCell(ss, sheet, row + ri, col + ci).fontColor = color;
             return { userEnteredFormat: { textFormat: { foregroundColor: hexToRgbObj(color) } } };
           })
         }));
-        batchUpdateSheet(ss.id, [{
-          updateCells: {
-            range: gridRange(),
-            rows,
-            fields: 'userEnteredFormat.textFormat.foregroundColor'
+        batchUpdateSheet(ss.id, [
+          {
+            updateCells: {
+              range: gridRange(),
+              rows,
+              fields: 'userEnteredFormat.textFormat.foregroundColor'
+            }
           }
-        }]);
+        ]);
         return api;
       },
       setFontWeight: (w: string) => {
-        loadSheetGrid(ss, sheet);
         const bold = String(w || '').toLowerCase() === 'bold';
-        for (let r = 0; r < numRows; r++) {
-          for (let c = 0; c < numCols; c++) ensureLocalCell(sheet, row + r, col + c).fontWeight = w;
-        }
-        batchUpdateSheet(ss.id, [{
-          repeatCell: {
-            range: gridRange(),
-            cell: { userEnteredFormat: { textFormat: { bold } } },
-            fields: 'userEnteredFormat.textFormat.bold'
+        if (sheet.valuesLoaded) {
+          for (let r = 0; r < numRows; r++) {
+            for (let c = 0; c < numCols; c++) ensureLocalCell(ss, sheet, row + r, col + c).fontWeight = w;
           }
-        }]);
+        }
+        batchUpdateSheet(ss.id, [
+          {
+            repeatCell: {
+              range: gridRange(),
+              cell: { userEnteredFormat: { textFormat: { bold } } },
+              fields: 'userEnteredFormat.textFormat.bold'
+            }
+          }
+        ]);
         return api;
       },
       getNumberFormats: () => {
-        loadSheetGrid(ss, sheet);
+        loadSheetFormats(ss, sheet);
         const out: string[][] = [];
         for (let r = 0; r < numRows; r++) {
           const rowArr: string[] = [];
@@ -660,43 +1036,47 @@ export function createLiveWorkspaceServices(
         return out;
       },
       setNumberFormat: (fmt: string) => {
-        loadSheetGrid(ss, sheet);
-        for (let r = 0; r < numRows; r++) {
-          for (let c = 0; c < numCols; c++) ensureLocalCell(sheet, row + r, col + c).numberFormat = fmt;
-        }
-        batchUpdateSheet(ss.id, [{
-          repeatCell: {
-            range: gridRange(),
-            cell: { userEnteredFormat: { numberFormat: { type: 'NUMBER', pattern: fmt } } },
-            fields: 'userEnteredFormat.numberFormat'
+        if (sheet.valuesLoaded) {
+          for (let r = 0; r < numRows; r++) {
+            for (let c = 0; c < numCols; c++) ensureLocalCell(ss, sheet, row + r, col + c).numberFormat = fmt;
           }
-        }]);
+        }
+        batchUpdateSheet(ss.id, [
+          {
+            repeatCell: {
+              range: gridRange(),
+              cell: { userEnteredFormat: { numberFormat: { type: 'NUMBER', pattern: fmt } } },
+              fields: 'userEnteredFormat.numberFormat'
+            }
+          }
+        ]);
         return api;
       },
       setNumberFormats: (fmts: string[][]) => {
-        loadSheetGrid(ss, sheet);
         const rows = fmts.map((rVals, ri) => ({
           values: rVals.map((fmt, ci) => {
-            ensureLocalCell(sheet, row + ri, col + ci).numberFormat = fmt;
+            if (sheet.valuesLoaded) ensureLocalCell(ss, sheet, row + ri, col + ci).numberFormat = fmt;
             return { userEnteredFormat: { numberFormat: { type: 'NUMBER', pattern: fmt } } };
           })
         }));
-        batchUpdateSheet(ss.id, [{
-          updateCells: {
-            range: gridRange(),
-            rows,
-            fields: 'userEnteredFormat.numberFormat'
+        batchUpdateSheet(ss.id, [
+          {
+            updateCells: {
+              range: gridRange(),
+              rows,
+              fields: 'userEnteredFormat.numberFormat'
+            }
           }
-        }]);
+        ]);
         return api;
       },
       getDataValidation: () => {
-        loadSheetGrid(ss, sheet);
+        loadSheetFormats(ss, sheet);
         const cell = sheet.rows[row - 1]?.[col - 1];
         return buildValidationWrapper(ss, sheet, cell?.validation);
       },
       getDataValidations: () => {
-        loadSheetGrid(ss, sheet);
+        loadSheetFormats(ss, sheet);
         const out: any[][] = [];
         for (let r = 0; r < numRows; r++) {
           const rowArr: any[] = [];
@@ -711,54 +1091,73 @@ export function createLiveWorkspaceServices(
         const raw: LiveValidationRule | null = rule?.__raw
           ? rule.__raw
           : rule
-          ? { criteriaType: rule.getCriteriaType(), criteriaValues: rule.getCriteriaValues(), allowInvalid: rule.getAllowInvalid() }
+          ? {
+              criteriaType: rule.getCriteriaType(),
+              criteriaValues: rule.getCriteriaValues(),
+              allowInvalid: rule.getAllowInvalid()
+            }
           : null;
-        for (let r = 0; r < numRows; r++) {
-          for (let c = 0; c < numCols; c++) ensureLocalCell(sheet, row + r, col + c).validation = raw;
+        if (sheet.valuesLoaded) {
+          for (let r = 0; r < numRows; r++) {
+            for (let c = 0; c < numCols; c++) ensureLocalCell(ss, sheet, row + r, col + c).validation = raw;
+          }
         }
         if (raw && raw.criteriaType === 'VALUE_IN_LIST') {
-          batchUpdateSheet(ss.id, [{
-            setDataValidation: {
-              range: gridRange(),
-              rule: {
-                condition: {
-                  type: 'ONE_OF_LIST',
-                  values: (raw.criteriaValues[0] || []).map((v: any) => ({ userEnteredValue: String(v) }))
-                },
-                strict: !raw.allowInvalid,
-                showCustomUi: true
-              }
-            }
-          }]);
-        } else if (raw && raw.criteriaType === 'VALUE_IN_RANGE') {
-          const formulaRef = typeof raw.criteriaValues[0] === 'string'
-            ? raw.criteriaValues[0]
-            : raw.criteriaValues[0]?.getA1Notation?.() || '';
-          if (formulaRef) {
-            batchUpdateSheet(ss.id, [{
+          batchUpdateSheet(ss.id, [
+            {
               setDataValidation: {
                 range: gridRange(),
                 rule: {
                   condition: {
-                    type: 'ONE_OF_RANGE',
-                    values: [{ userEnteredValue: formulaRef.startsWith('=') ? formulaRef : '=' + formulaRef }]
+                    type: 'ONE_OF_LIST',
+                    values: (raw.criteriaValues[0] || []).map((v: any) => ({ userEnteredValue: String(v) }))
                   },
                   strict: !raw.allowInvalid,
                   showCustomUi: true
                 }
               }
-            }]);
+            }
+          ]);
+        } else if (raw && raw.criteriaType === 'VALUE_IN_RANGE') {
+          const formulaRef =
+            typeof raw.criteriaValues[0] === 'string'
+              ? raw.criteriaValues[0]
+              : raw.criteriaValues[0]?.getA1Notation?.() || '';
+          if (formulaRef) {
+            batchUpdateSheet(ss.id, [
+              {
+                setDataValidation: {
+                  range: gridRange(),
+                  rule: {
+                    condition: {
+                      type: 'ONE_OF_RANGE',
+                      values: [{ userEnteredValue: formulaRef.startsWith('=') ? formulaRef : '=' + formulaRef }]
+                    },
+                    strict: !raw.allowInvalid,
+                    showCustomUi: true
+                  }
+                }
+              }
+            ]);
           }
         }
         return api;
       },
       setDataValidations: (rules: any[][]) => {
-        for (let r = 0; r < rules.length; r++) {
-          for (let c = 0; c < rules[r].length; c++) {
-            const rule = rules[r][c];
-            ensureLocalCell(sheet, row + r, col + c).validation = rule?.__raw || (rule
-              ? { criteriaType: rule.getCriteriaType(), criteriaValues: rule.getCriteriaValues(), allowInvalid: rule.getAllowInvalid() }
-              : null);
+        if (sheet.valuesLoaded) {
+          for (let r = 0; r < rules.length; r++) {
+            for (let c = 0; c < rules[r].length; c++) {
+              const rule = rules[r][c];
+              ensureLocalCell(ss, sheet, row + r, col + c).validation =
+                rule?.__raw ||
+                (rule
+                  ? {
+                      criteriaType: rule.getCriteriaType(),
+                      criteriaValues: rule.getCriteriaValues(),
+                      allowInvalid: rule.getAllowInvalid()
+                    }
+                  : null);
+            }
           }
         }
         return api;
@@ -772,11 +1171,13 @@ export function createLiveWorkspaceServices(
       },
       isPartOfMerge: () => api.getMergedRanges().length > 0,
       clearContent: () => {
-        for (let r = 0; r < numRows; r++) {
-          for (let c = 0; c < numCols; c++) {
-            const cell = ensureLocalCell(sheet, row + r, col + c);
-            cell.value = '';
-            cell.display = '';
+        if (sheet.valuesLoaded) {
+          for (let r = 0; r < numRows; r++) {
+            for (let c = 0; c < numCols; c++) {
+              const cell = ensureLocalCell(ss, sheet, row + r, col + c);
+              cell.value = '';
+              cell.display = '';
+            }
           }
         }
         fetchGoogleJson(
@@ -786,81 +1187,62 @@ export function createLiveWorkspaceServices(
         );
         return api;
       },
-      copyTo: (dest: any) => {
-        dest.setValues(api.getValues());
+      copyTo: (dest: any, copyPasteType?: string, transposed = false) => {
+        const pasteType = copyPasteType || 'PASTE_NORMAL';
+        if (dest && typeof dest.__gridRange === 'function') {
+          batchUpdateSheet(ss.id, [
+            {
+              copyPaste: {
+                source: gridRange(),
+                destination: dest.__gridRange(),
+                pasteType,
+                pasteOrientation: transposed ? 'TRANSPOSE' : 'NORMAL'
+              }
+            }
+          ]);
+          const destSheet: LiveSheetState | undefined = dest.__sheet;
+          if (destSheet) {
+            if (pasteType === 'PASTE_NORMAL' || pasteType === 'PASTE_VALUES') {
+              destSheet.valuesLoaded = false;
+              destSheet.loaded = false;
+            }
+            if (pasteType !== 'PASTE_VALUES') {
+              destSheet.formatsLoaded = false;
+            }
+          }
+        } else if (pasteType === 'PASTE_NORMAL' || pasteType === 'PASTE_VALUES') {
+          dest.setValues(api.getValues());
+        }
         return api;
       },
       protect: () => {
-        const state = { description: '', warningOnly: false, editors: [userEmail] };
-        let protectedRangeId: number | null = null;
+        const rec: any = {
+          range: gridRange(),
+          description: '',
+          warningOnly: false,
+          editors: { users: [userEmail], domainUsersCanEdit: false }
+        };
         try {
-          const res: any = fetchGoogleJson(
-            accessToken,
-            `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(ss.id)}:batchUpdate`,
+          const res: any = batchUpdateSheet(ss.id, [
             {
-              method: 'POST',
-              body: {
-                requests: [{
-                  addProtectedRange: {
-                    protectedRange: {
-                      range: gridRange(),
-                      description: state.description,
-                      warningOnly: false
-                    }
-                  }
-                }]
+              addProtectedRange: {
+                protectedRange: {
+                  range: gridRange(),
+                  description: '',
+                  warningOnly: false
+                }
               }
             }
-          );
-          protectedRangeId = res?.replies?.[0]?.addProtectedRange?.protectedRange?.protectedRangeId ?? null;
-        } catch {
-          // ignore if caller only inspects permission
-        }
-        const protApi: any = {
-          getDescription: () => state.description,
-          setDescription: (d: string) => {
-            state.description = d;
-            if (protectedRangeId !== null) {
-              batchUpdateSheet(ss.id, [{
-                updateProtectedRange: {
-                  protectedRange: { protectedRangeId, description: d },
-                  fields: 'description'
-                }
-              }]);
-            }
-            return protApi;
-          },
-          getRange: () => api,
-          getEditors: () => state.editors.map(e => ({ getEmail: () => e })),
-          removeEditors: (emails: any[]) => {
-            const set = new Set(emails.map(e => (typeof e === 'string' ? e : e.getEmail())));
-            state.editors = state.editors.filter(e => !set.has(e));
-            return protApi;
-          },
-          addEditor: (email: any) => {
-            const e = typeof email === 'string' ? email : email.getEmail();
-            if (!state.editors.includes(e)) state.editors.push(e);
-            return protApi;
-          },
-          setWarningOnly: (w: boolean) => {
-            state.warningOnly = !!w;
-            if (protectedRangeId !== null) {
-              batchUpdateSheet(ss.id, [{
-                updateProtectedRange: {
-                  protectedRange: { protectedRangeId, warningOnly: !!w },
-                  fields: 'warningOnly'
-                }
-              }]);
-            }
-            return protApi;
-          },
-          remove: () => {
-            if (protectedRangeId !== null) {
-              batchUpdateSheet(ss.id, [{ deleteProtectedRange: { protectedRangeId } }]);
-            }
+          ]);
+          const created = res?.replies?.[0]?.addProtectedRange?.protectedRange;
+          if (created) {
+            Object.assign(rec, created);
           }
-        };
-        return protApi;
+        } catch {
+          // ignore permission restriction errors if caller just builds protection
+        }
+        sheet.protectedRanges.push(rec);
+        return wrapProtectionRecord(ss, sheet, rec);
       }
     };
     return api;
@@ -894,9 +1276,17 @@ export function createLiveWorkspaceServices(
 
     const boolRule = rec.booleanRule || {};
     return {
-      getRanges: () => (rec.ranges || []).map((r: any) =>
-        wrapRange(ss, sheet, (r.startRowIndex || 0) + 1, (r.startColumnIndex || 0) + 1, (r.endRowIndex || 1) - (r.startRowIndex || 0), (r.endColumnIndex || 1) - (r.startColumnIndex || 0))
-      ),
+      getRanges: () =>
+        (rec.ranges || []).map((r: any) =>
+          wrapRange(
+            ss,
+            sheet,
+            (r.startRowIndex || 0) + 1,
+            (r.startColumnIndex || 0) + 1,
+            (r.endRowIndex || 1) - (r.startRowIndex || 0),
+            (r.endColumnIndex || 1) - (r.startColumnIndex || 0)
+          )
+        ),
       getBooleanCondition: () => ({
         getBackground: () => rgbObjToHex(boolRule.format?.backgroundColor, ''),
         getFontColor: () => rgbObjToHex(boolRule.format?.textFormat?.foregroundColor, ''),
@@ -910,8 +1300,8 @@ export function createLiveWorkspaceServices(
 
   function wrapSheet(ss: LiveSpreadsheetState, sheet: LiveSheetState): any {
     const ssProxy = wrapSpreadsheet(ss);
-    const maxCols = () => {
-      loadSheetGrid(ss, sheet);
+    const maxPopulatedCols = () => {
+      loadSheetValues(ss, sheet);
       return sheet.rows.reduce((m, r) => Math.max(m, r.length), 0);
     };
     return {
@@ -920,16 +1310,29 @@ export function createLiveWorkspaceServices(
       isSheetHidden: () => sheet.hidden,
       hideSheet: () => {
         sheet.hidden = true;
-        batchUpdateSheet(ss.id, [{
-          updateSheetProperties: {
-            properties: { sheetId: sheet.sheetId, hidden: true },
-            fields: 'hidden'
+        batchUpdateSheet(ss.id, [
+          {
+            updateSheetProperties: {
+              properties: { sheetId: sheet.sheetId, hidden: true },
+              fields: 'hidden'
+            }
           }
-        }]);
+        ]);
+      },
+      showSheet: () => {
+        sheet.hidden = false;
+        batchUpdateSheet(ss.id, [
+          {
+            updateSheetProperties: {
+              properties: { sheetId: sheet.sheetId, hidden: false },
+              fields: 'hidden'
+            }
+          }
+        ]);
       },
       getParent: () => ssProxy,
       getLastRow: () => {
-        loadSheetGrid(ss, sheet);
+        loadSheetValues(ss, sheet);
         for (let r = sheet.rows.length - 1; r >= 0; r--) {
           if (sheet.rows[r].some(c => c && c.value !== '' && c.value !== null && c.value !== undefined)) {
             return r + 1;
@@ -938,7 +1341,7 @@ export function createLiveWorkspaceServices(
         return 0;
       },
       getLastColumn: () => {
-        loadSheetGrid(ss, sheet);
+        loadSheetValues(ss, sheet);
         let last = 0;
         for (const r of sheet.rows) {
           for (let c = r.length - 1; c >= 0; c--) {
@@ -951,56 +1354,170 @@ export function createLiveWorkspaceServices(
         return last;
       },
       getMaxRows: () => Math.max(sheet.maxRows, sheet.rows.length, 100),
-      getMaxColumns: () => Math.max(sheet.maxCols, maxCols(), 26),
+      getMaxColumns: () => Math.max(sheet.maxCols, maxPopulatedCols(), 26),
       getDataRange: () => {
-        loadSheetGrid(ss, sheet);
+        loadSheetValues(ss, sheet);
         const lr = Math.max(1, sheet.rows.length);
-        const lc = Math.max(1, maxCols());
+        const lc = Math.max(1, maxPopulatedCols());
         return wrapRange(ss, sheet, 1, 1, lr, lc);
       },
       getRange: (rowOrA1: number | string, col?: number, numRows?: number, numCols?: number) => {
-        loadSheetGrid(ss, sheet);
         if (typeof rowOrA1 === 'string') {
-          const parsed = parseA1Notation(rowOrA1, Math.max(1, sheet.rows.length), Math.max(1, maxCols()));
+          loadSheetValues(ss, sheet);
+          const parsed = parseA1Notation(
+            rowOrA1,
+            Math.max(1, sheet.rows.length),
+            Math.max(1, maxPopulatedCols())
+          );
           return wrapRange(ss, sheet, parsed.row, parsed.col, parsed.numRows, parsed.numCols);
         }
         return wrapRange(ss, sheet, rowOrA1, col || 1, numRows || 1, numCols || 1);
       },
-      insertRowsAfter: (afterPos: number, howMany: number) => {
-        loadSheetGrid(ss, sheet);
-        const blanks: LiveCell[][] = Array.from({ length: howMany }, () => []);
-        sheet.rows.splice(afterPos, 0, ...blanks);
-        sheet.maxRows += howMany;
-        batchUpdateSheet(ss.id, [{
-          insertDimension: {
-            range: { sheetId: sheet.sheetId, dimension: 'ROWS', startIndex: afterPos, endIndex: afterPos + howMany },
-            inheritFromBefore: true
+      getRangeList: (a1Notations: string[]) => {
+        const list = Array.isArray(a1Notations) ? a1Notations : [];
+        const mr = Math.max(sheet.maxRows, sheet.rows.length, 100);
+        const mc = Math.max(sheet.maxCols, 26);
+        const ranges = list.map(a1 => {
+          const parsed = parseA1Notation(String(a1), mr, mc);
+          return wrapRange(ss, sheet, parsed.row, parsed.col, parsed.numRows, parsed.numCols);
+        });
+        const rlApi: any = {
+          getRanges: () => ranges,
+          setBackground: (bg: string) => {
+            if (!ranges.length) return rlApi;
+            const rgb = hexToRgbObj(bg);
+            const requests = ranges.map(rng => {
+              if (sheet.valuesLoaded) {
+                const r0 = rng.getRow();
+                const c0 = rng.getColumn();
+                const nr = rng.getNumRows();
+                const nc = rng.getNumColumns();
+                for (let r = 0; r < nr; r++) {
+                  for (let c = 0; c < nc; c++) ensureLocalCell(ss, sheet, r0 + r, c0 + c).bg = bg;
+                }
+              }
+              return {
+                repeatCell: {
+                  range: rng.__gridRange(),
+                  cell: { userEnteredFormat: { backgroundColor: rgb } },
+                  fields: 'userEnteredFormat.backgroundColor'
+                }
+              };
+            });
+            batchUpdateSheet(ss.id, requests);
+            return rlApi;
+          },
+          setFontColor: (color: string) => {
+            if (!ranges.length) return rlApi;
+            const rgb = hexToRgbObj(color);
+            const requests = ranges.map(rng => ({
+              repeatCell: {
+                range: rng.__gridRange(),
+                cell: { userEnteredFormat: { textFormat: { foregroundColor: rgb } } },
+                fields: 'userEnteredFormat.textFormat.foregroundColor'
+              }
+            }));
+            batchUpdateSheet(ss.id, requests);
+            return rlApi;
+          },
+          setFontWeight: (w: string) => {
+            if (!ranges.length) return rlApi;
+            const bold = String(w || '').toLowerCase() === 'bold';
+            const requests = ranges.map(rng => ({
+              repeatCell: {
+                range: rng.__gridRange(),
+                cell: { userEnteredFormat: { textFormat: { bold } } },
+                fields: 'userEnteredFormat.textFormat.bold'
+              }
+            }));
+            batchUpdateSheet(ss.id, requests);
+            return rlApi;
+          },
+          clearContent: () => {
+            if (!ranges.length) return rlApi;
+            const requests = ranges.map(rng => ({
+              updateCells: {
+                range: rng.__gridRange(),
+                fields: 'userEnteredValue'
+              }
+            }));
+            batchUpdateSheet(ss.id, requests);
+            sheet.valuesLoaded = false;
+            return rlApi;
           }
-        }]);
+        };
+        return rlApi;
+      },
+      insertRowsAfter: (afterPos: number, howMany: number) => {
+        if (sheet.valuesLoaded) {
+          const blanks: LiveCell[][] = Array.from({ length: howMany }, () => []);
+          sheet.rows.splice(afterPos, 0, ...blanks);
+        }
+        sheet.maxRows += howMany;
+        batchUpdateSheet(ss.id, [
+          {
+            insertDimension: {
+              range: { sheetId: sheet.sheetId, dimension: 'ROWS', startIndex: afterPos, endIndex: afterPos + howMany },
+              inheritFromBefore: true
+            }
+          }
+        ]);
       },
       deleteRow: (rowPos: number) => {
-        loadSheetGrid(ss, sheet);
-        sheet.rows.splice(rowPos - 1, 1);
-        batchUpdateSheet(ss.id, [{
-          deleteDimension: {
-            range: { sheetId: sheet.sheetId, dimension: 'ROWS', startIndex: rowPos - 1, endIndex: rowPos }
+        if (sheet.valuesLoaded) sheet.rows.splice(rowPos - 1, 1);
+        batchUpdateSheet(ss.id, [
+          {
+            deleteDimension: {
+              range: { sheetId: sheet.sheetId, dimension: 'ROWS', startIndex: rowPos - 1, endIndex: rowPos }
+            }
           }
-        }]);
+        ]);
       },
       deleteRows: (rowPos: number, howMany: number) => {
-        loadSheetGrid(ss, sheet);
-        sheet.rows.splice(rowPos - 1, howMany);
-        batchUpdateSheet(ss.id, [{
-          deleteDimension: {
-            range: { sheetId: sheet.sheetId, dimension: 'ROWS', startIndex: rowPos - 1, endIndex: rowPos - 1 + howMany }
+        if (sheet.valuesLoaded) sheet.rows.splice(rowPos - 1, howMany);
+        batchUpdateSheet(ss.id, [
+          {
+            deleteDimension: {
+              range: { sheetId: sheet.sheetId, dimension: 'ROWS', startIndex: rowPos - 1, endIndex: rowPos - 1 + howMany }
+            }
           }
-        }]);
+        ]);
       },
-      getConditionalFormatRules: () => sheet.conditionalRules.map(r => wrapConditionalRule(ss, sheet, r)),
+      getConditionalFormatRules: () => {
+        loadSheetExtras(ss);
+        return sheet.conditionalRules.map(r => wrapConditionalRule(ss, sheet, r));
+      },
       setConditionalFormatRules: (rules: any[]) => {
-        sheet.conditionalRules = rules.map(r => r.__raw).filter(Boolean);
+        loadSheetExtras(ss);
+        const prevCount = sheet.conditionalRules.length;
+        const nextRaw = rules.map(r => r.__raw).filter(Boolean);
+        const requests: any[] = [];
+        for (let i = prevCount - 1; i >= 0; i--) {
+          requests.push({ deleteConditionalFormatRule: { sheetId: sheet.sheetId, index: i } });
+        }
+        nextRaw.forEach((rule, idx) => {
+          requests.push({ addConditionalFormatRule: { rule, index: idx } });
+        });
+        if (requests.length) {
+          try {
+            batchUpdateSheet(ss.id, requests);
+          } catch {
+            // keep local state even if complex rule fails
+          }
+        }
+        sheet.conditionalRules = nextRaw;
       },
-      getProtections: () => []
+      getProtections: (type?: string) => {
+        loadSheetExtras(ss);
+        const list = sheet.protectedRanges || [];
+        const filtered =
+          type === 'SHEET'
+            ? list.filter((p: any) => !p.range || p.range.startRowIndex === undefined)
+            : type === 'RANGE'
+            ? list.filter((p: any) => p.range && p.range.startRowIndex !== undefined)
+            : list;
+        return filtered.map((p: any) => wrapProtectionRecord(ss, sheet, p));
+      }
     };
   }
 
@@ -1024,13 +1541,14 @@ export function createLiveWorkspaceServices(
       const meta = fetchGoogleJson<any>(
         accessToken,
         `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}` +
-        `?fields=spreadsheetId,spreadsheetUrl,properties(title,timeZone),sheets(properties(sheetId,title,hidden,gridProperties(rowCount,columnCount)),merges,conditionalFormats)`
+          `?fields=spreadsheetId,spreadsheetUrl,properties(title,timeZone),sheets(properties(sheetId,title,hidden,gridProperties(rowCount,columnCount)),merges)`
       );
       const ssState: LiveSpreadsheetState = {
         id: meta.spreadsheetId || id,
         title: meta.properties?.title || 'Spreadsheet',
         url: meta.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${id}/edit`,
         timeZone: meta.properties?.timeZone || 'Asia/Jakarta',
+        extrasLoaded: false,
         sheets: (meta.sheets || []).map((s: any) => ({
           sheetId: s.properties?.sheetId ?? 0,
           title: s.properties?.title || 'Sheet1',
@@ -1043,8 +1561,11 @@ export function createLiveWorkspaceServices(
             numRows: (m.endRowIndex || 1) - (m.startRowIndex || 0),
             numCols: (m.endColumnIndex || 1) - (m.startColumnIndex || 0)
           })),
-          conditionalRules: s.conditionalFormats || [],
+          conditionalRules: [],
+          protectedRanges: [],
           loaded: false,
+          valuesLoaded: false,
+          formatsLoaded: false,
           rows: []
         }))
       };
@@ -1052,7 +1573,15 @@ export function createLiveWorkspaceServices(
       return wrapSpreadsheet(ssState);
     },
     flush: () => {},
-    CopyPasteType: { PASTE_VALUES: 'PASTE_VALUES', PASTE_NORMAL: 'PASTE_NORMAL' },
+    CopyPasteType: {
+      PASTE_NORMAL: 'PASTE_NORMAL',
+      PASTE_VALUES: 'PASTE_VALUES',
+      PASTE_FORMAT: 'PASTE_FORMAT',
+      PASTE_DATA_VALIDATION: 'PASTE_DATA_VALIDATION',
+      PASTE_FORMULA: 'PASTE_FORMULA',
+      PASTE_NO_BORDERS: 'PASTE_NO_BORDERS',
+      PASTE_COLUMN_WIDTHS: 'PASTE_COLUMN_WIDTHS'
+    },
     ProtectionType: { RANGE: 'RANGE', SHEET: 'SHEET' },
     DataValidationCriteria: { VALUE_IN_LIST: 'VALUE_IN_LIST', VALUE_IN_RANGE: 'VALUE_IN_RANGE' }
   };
@@ -1064,7 +1593,9 @@ export function createLiveWorkspaceServices(
     getFileById: (id: string) => wrapFile(driveGet(id)),
     getFoldersByName: (name: string) => {
       const escaped = String(name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-      const items = driveListAll(`mimeType = '${LIVE_MIME_MAP.FOLDER}' and trashed = false and name = '${escaped}'`);
+      const items = driveListAll(
+        `mimeType = '${LIVE_MIME_MAP.FOLDER}' and trashed = false and name = '${escaped}'`
+      );
       return makeIterator(items.map(wrapFolder));
     },
     createFolder: (name: string) => {
@@ -1074,6 +1605,7 @@ export function createLiveWorkspaceServices(
         { method: 'POST', body: { name, mimeType: LIVE_MIME_MAP.FOLDER } }
       );
       fileMetaCache.set(created.id, created);
+      invalidateGlobalDriveCacheForUser(userKey);
       return wrapFolder(created);
     }
   };
@@ -1082,9 +1614,15 @@ export function createLiveWorkspaceServices(
     Files: {
       list: (params: { q?: string; pageSize?: number; maxResults?: number; pageToken?: string } = {}) => {
         const q = params?.q || 'trashed = false';
+        const pageSize = String(params.pageSize || params.maxResults || 1000);
+        const cacheKey = params.pageToken ? '' : `${userKey}::dlist::${pageSize}::${q}`;
+        if (cacheKey) {
+          const cached = getGlobalDriveCache(cacheKey);
+          if (cached) return cached;
+        }
         const urlParams = new URLSearchParams({
           q,
-          pageSize: String(params.pageSize || params.maxResults || 1000),
+          pageSize,
           supportsAllDrives: 'true',
           includeItemsFromAllDrives: 'true',
           fields: 'nextPageToken,files(id,name,mimeType,modifiedTime,webViewLink,shortcutDetails)'
@@ -1103,7 +1641,9 @@ export function createLiveWorkspaceServices(
           modifiedDate: f.modifiedTime,
           shortcutDetails: f.shortcutDetails
         }));
-        return { files: mapped, items: mapped, nextPageToken: res.nextPageToken || null };
+        const out = { files: mapped, items: mapped, nextPageToken: res.nextPageToken || null };
+        if (cacheKey) setGlobalDriveCache(cacheKey, out);
+        return out;
       },
       get: (fileId: string) => {
         const f = driveGet(fileId);
@@ -1129,6 +1669,7 @@ export function createLiveWorkspaceServices(
           }
         );
         if (!copied?.id) throw new GoogleWorkspaceError('Drive.Files.copy gagal menyalin file.', 500);
+        invalidateGlobalDriveCacheForUser(userKey);
         return { id: copied.id, name: copied.name };
       }
     }

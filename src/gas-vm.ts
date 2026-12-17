@@ -14,6 +14,7 @@ import {
 } from './mock-drive-sheets.js';
 import { GAS_BUNDLE } from './gas-bundle.js';
 import { createLiveWorkspaceServices } from './live-workspace.js';
+import { httpFetchRaw } from './google-sync-client.js';
 
 const MIME_MAP = {
   GOOGLE_SHEETS: 'application/vnd.google-apps.spreadsheet',
@@ -133,7 +134,7 @@ export class GasSandbox {
   private store: MockDriveSheetsStore;
   private cache = new Map<string, string>();
   private properties = new Map<string, string>();
-  private userCaches = new Map<string, Map<string, string>>();
+  private userCaches = new Map<string, Map<string, { value: string; expiresAt: number }>>();
   private userProperties = new Map<string, Map<string, string>>();
   private triggers: any[] = [];
   private context: vm.Context;
@@ -165,13 +166,29 @@ export class GasSandbox {
     return rowArr[col1 - 1];
   }
 
-  private wrapValidation(rule: MockDataValidationRule | null | undefined) {
+  private wrapValidation(rule: MockDataValidationRule | null | undefined): any {
     if (!rule) return null;
-    return {
-      getCriteriaType: () => rule.criteriaType,
-      getCriteriaValues: () => rule.criteriaValues,
-      getAllowInvalid: () => rule.allowInvalid
-    };
+    const makeWrapper = (r: MockDataValidationRule): any => ({
+      getCriteriaType: () => r.criteriaType,
+      getCriteriaValues: () => r.criteriaValues,
+      getAllowInvalid: () => r.allowInvalid,
+      copy: () => {
+        const clone: MockDataValidationRule = {
+          criteriaType: r.criteriaType,
+          criteriaValues: r.criteriaValues.slice(),
+          allowInvalid: r.allowInvalid
+        };
+        const builder: any = {
+          setAllowInvalid: (allow: boolean) => {
+            clone.allowInvalid = !!allow;
+            return builder;
+          },
+          build: () => makeWrapper(clone)
+        };
+        return builder;
+      }
+    });
+    return makeWrapper(rule);
   }
 
   private wrapRange(ss: MockSpreadsheetModel, sheet: MockSheetModel, row: number, col: number, numRows: number, numCols: number): any {
@@ -385,9 +402,19 @@ export class GasSandbox {
         }
         return api;
       },
-      copyTo: (dest: any) => {
-        const vals = api.getValues();
-        dest.setValues(vals);
+      copyTo: (dest: any, copyPasteType?: string) => {
+        const pasteType = copyPasteType || 'PASTE_NORMAL';
+        if (pasteType === 'PASTE_NORMAL' || pasteType === 'PASTE_VALUES') {
+          dest.setValues(api.getValues());
+        }
+        if (pasteType === 'PASTE_NORMAL' || pasteType === 'PASTE_FORMAT') {
+          dest.setBackgrounds(api.getBackgrounds());
+          dest.setFontColors(api.getFontColors());
+          dest.setNumberFormats(api.getNumberFormats());
+        }
+        if (pasteType === 'PASTE_NORMAL' || pasteType === 'PASTE_DATA_VALIDATION') {
+          dest.setDataValidations(api.getDataValidations());
+        }
         return api;
       },
       protect: () => {
@@ -428,6 +455,7 @@ export class GasSandbox {
         if (!rec.editors.includes(e)) rec.editors.push(e);
         return protApi;
       },
+      setDomainEdit: (_editable: boolean) => protApi,
       setWarningOnly: (w: boolean) => {
         rec.warningOnly = w;
         return protApi;
@@ -496,6 +524,9 @@ export class GasSandbox {
       hideSheet: () => {
         sheet.hidden = true;
       },
+      showSheet: () => {
+        sheet.hidden = false;
+      },
       getParent: () => ssProxy,
       getLastRow: () => {
         for (let r = sheet.rows.length - 1; r >= 0; r--) {
@@ -530,6 +561,32 @@ export class GasSandbox {
           return self.wrapRange(ss, sheet, parsed.row, parsed.col, parsed.numRows, parsed.numCols);
         }
         return self.wrapRange(ss, sheet, rowOrA1, col || 1, numRows || 1, numCols || 1);
+      },
+      getRangeList: (a1Notations: string[]) => {
+        const ranges = (Array.isArray(a1Notations) ? a1Notations : []).map(a1 => {
+          const parsed = parseA1Notation(String(a1), Math.max(1, sheet.rows.length), Math.max(1, maxCols()));
+          return self.wrapRange(ss, sheet, parsed.row, parsed.col, parsed.numRows, parsed.numCols);
+        });
+        const rlApi: any = {
+          getRanges: () => ranges,
+          setBackground: (bg: string) => {
+            ranges.forEach(r => r.setBackground(bg));
+            return rlApi;
+          },
+          setFontColor: (c: string) => {
+            ranges.forEach(r => r.setFontColor(c));
+            return rlApi;
+          },
+          setFontWeight: (w: string) => {
+            ranges.forEach(r => r.setFontWeight(w));
+            return rlApi;
+          },
+          clearContent: () => {
+            ranges.forEach(r => r.clearContent());
+            return rlApi;
+          }
+        };
+        return rlApi;
       },
       insertRowsAfter: (afterPos: number, howMany: number) => {
         const blanks: MockCellMeta[][] = Array.from({ length: howMany }, () => []);
@@ -676,8 +733,13 @@ export class GasSandbox {
       },
       flush: () => {},
       CopyPasteType: {
+        PASTE_NORMAL: 'PASTE_NORMAL',
         PASTE_VALUES: 'PASTE_VALUES',
-        PASTE_NORMAL: 'PASTE_NORMAL'
+        PASTE_FORMAT: 'PASTE_FORMAT',
+        PASTE_DATA_VALIDATION: 'PASTE_DATA_VALIDATION',
+        PASTE_FORMULA: 'PASTE_FORMULA',
+        PASTE_NO_BORDERS: 'PASTE_NO_BORDERS',
+        PASTE_COLUMN_WIDTHS: 'PASTE_COLUMN_WIDTHS'
       },
       ProtectionType: {
         RANGE: 'RANGE',
@@ -911,6 +973,16 @@ export class GasSandbox {
       }
     };
 
+    const UrlFetchApp = {
+      fetch: (_url: string, _params?: any) => ({
+        getResponseCode: () => 503,
+        getContentText: () => JSON.stringify({ success: false, error: 'UrlFetchApp requires live OAuth session' }),
+        getContent: () => [],
+        getHeaders: () => ({}),
+        getAllHeaders: () => ({})
+      })
+    };
+
     const Logger = {
       log: (..._args: any[]) => {}
     };
@@ -926,6 +998,7 @@ export class GasSandbox {
       Session,
       ScriptApp,
       HtmlService,
+      UrlFetchApp,
       Logger,
       MimeType: MIME_MAP,
       console
@@ -1004,10 +1077,10 @@ export class GasSandbox {
     return fn(...args);
   }
 
-  private getUserMap(store: Map<string, Map<string, string>>, userKey: string): Map<string, string> {
+  private getUserMap<V = string>(store: Map<string, Map<string, V>>, userKey: string): Map<string, V> {
     let m = store.get(userKey);
     if (!m) {
-      m = new Map<string, string>();
+      m = new Map<string, V>();
       store.set(userKey, m);
     }
     return m;
@@ -1028,8 +1101,11 @@ export class GasSandbox {
       throw new Error(`Function "${fnName}" tidak ditemukan di Cost Control Dashboard.`);
     }
 
-    const live = createLiveWorkspaceServices(accessToken, userEmail, (bytes, contentType, name) =>
-      this.wrapBlob(bytes, contentType, name)
+    const live = createLiveWorkspaceServices(
+      accessToken,
+      userEmail,
+      (bytes, contentType, name) => this.wrapBlob(bytes, contentType, name),
+      userKey
     );
     const uCache = this.getUserMap(this.userCaches, userKey);
     const uProps = this.getUserMap(this.userProperties, userKey);
@@ -1040,6 +1116,21 @@ export class GasSandbox {
     const prevSession = this.context.Session;
     const prevCacheService = this.context.CacheService;
     const prevPropertiesService = this.context.PropertiesService;
+    const prevUrlFetchApp = this.context.UrlFetchApp;
+
+    const getValidCache = (k: string): string | null => {
+      const hit = uCache.get(k);
+      if (!hit) return null;
+      if (hit.expiresAt <= Date.now()) {
+        uCache.delete(k);
+        return null;
+      }
+      return hit.value;
+    };
+    const putValidCache = (k: string, v: string, ttlSec = 600) => {
+      const clampedTtl = Math.max(1, Math.min(21600, Number(ttlSec) || 600));
+      uCache.set(k, { value: String(v), expiresAt: Date.now() + clampedTtl * 1000 });
+    };
 
     this.context.SpreadsheetApp = live.SpreadsheetApp;
     this.context.DriveApp = live.DriveApp;
@@ -1051,33 +1142,96 @@ export class GasSandbox {
     };
     this.context.CacheService = {
       getScriptCache: () => ({
-        get: (k: string) => uCache.get(k) ?? null,
+        get: (k: string) => getValidCache(k),
         getAll: (keys: string[]) => {
           const out: Record<string, string> = {};
           for (const k of keys) {
-            const v = uCache.get(k);
-            if (v !== undefined) out[k] = v;
+            const v = getValidCache(k);
+            if (v !== null) out[k] = v;
           }
           return out;
         },
-        put: (k: string, v: string) => { uCache.set(k, String(v)); },
-        putAll: (map: Record<string, string>) => {
-          for (const [k, v] of Object.entries(map)) uCache.set(k, String(v));
+        put: (k: string, v: string, ttlSec?: number) => {
+          putValidCache(k, v, ttlSec);
         },
-        remove: (k: string) => { uCache.delete(k); },
-        removeAll: (keys: string[]) => { keys.forEach(k => uCache.delete(k)); }
+        putAll: (map: Record<string, string>, ttlSec?: number) => {
+          for (const [k, v] of Object.entries(map)) putValidCache(k, v, ttlSec);
+        },
+        remove: (k: string) => {
+          uCache.delete(k);
+        },
+        removeAll: (keys: string[]) => {
+          keys.forEach(k => uCache.delete(k));
+        }
       })
     };
     this.context.PropertiesService = {
       getScriptProperties: () => ({
         getProperty: (k: string) => uProps.get(k) ?? null,
-        setProperty: (k: string, v: string) => { uProps.set(k, String(v)); },
+        setProperty: (k: string, v: string) => {
+          uProps.set(k, String(v));
+        },
         setProperties: (obj: Record<string, string>) => {
           for (const [k, v] of Object.entries(obj)) uProps.set(k, String(v));
         },
-        deleteProperty: (k: string) => { uProps.delete(k); },
+        deleteProperty: (k: string) => {
+          uProps.delete(k);
+        },
         getProperties: () => Object.fromEntries(uProps.entries())
       })
+    };
+    this.context.UrlFetchApp = {
+      fetch: (url: string, params: any = {}) => {
+        const method = String(params?.method || 'GET').toUpperCase();
+        const headers: Record<string, string> = { ...(params?.headers || {}) };
+        let bodyText: string | undefined;
+        let bodyBase64: string | undefined;
+        const payload = params?.payload;
+
+        if (payload !== undefined && payload !== null && method !== 'GET' && method !== 'HEAD') {
+          if (typeof payload === 'string') {
+            bodyText = payload;
+            if (params?.contentType && !headers['Content-Type']) {
+              headers['Content-Type'] = String(params.contentType);
+            }
+          } else if (Buffer.isBuffer(payload)) {
+            bodyBase64 = payload.toString('base64');
+          } else if (Array.isArray(payload)) {
+            bodyBase64 = Buffer.from(payload).toString('base64');
+          } else if (typeof payload === 'object') {
+            if (String(params?.contentType || '').toLowerCase().includes('application/json')) {
+              bodyText = JSON.stringify(payload);
+              headers['Content-Type'] = headers['Content-Type'] || 'application/json';
+            } else {
+              const form = new URLSearchParams();
+              for (const [k, v] of Object.entries(payload)) {
+                form.append(k, v === undefined || v === null ? '' : String(v));
+              }
+              bodyText = form.toString();
+              headers['Content-Type'] = headers['Content-Type'] || 'application/x-www-form-urlencoded';
+            }
+          }
+        }
+
+        const resp = httpFetchRaw(url, {
+          method,
+          headers,
+          bodyText,
+          bodyBase64
+        });
+
+        if (!params?.muteHttpExceptions && !resp.ok) {
+          throw new Error(`Request failed for ${url} returned code ${resp.status}`);
+        }
+
+        return {
+          getResponseCode: () => resp.status,
+          getContentText: () => resp.bodyText || '',
+          getContent: () => Array.from(Buffer.from(resp.bodyText || '', 'utf8')),
+          getHeaders: () => resp.headers || {},
+          getAllHeaders: () => resp.headers || {}
+        };
+      }
     };
 
     try {
@@ -1089,6 +1243,7 @@ export class GasSandbox {
       this.context.Session = prevSession;
       this.context.CacheService = prevCacheService;
       this.context.PropertiesService = prevPropertiesService;
+      this.context.UrlFetchApp = prevUrlFetchApp;
     }
   }
 }
