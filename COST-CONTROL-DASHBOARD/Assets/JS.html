@@ -223,6 +223,7 @@
     isCheckingAuth: !hasNativeGas,
     needsAuth: !hasNativeGas,
     isSigningIn: false,
+    showNewTabLink: false,
     user: null,
     notice: ''
   };
@@ -470,9 +471,64 @@
 
   function signInWithGoogleWorkspace() {
     if (authState.isSigningIn) return;
+
+    var inIframe = false;
+    try { inIframe = window.self !== window.top; } catch (e) { inIframe = true; }
+
+    var width = 520;
+    var height = 640;
+    var left = Math.max(Math.round((window.screen.availWidth - width) / 2), 0);
+    var top = Math.max(Math.round((window.screen.availHeight - height) / 2), 0);
+    var features = 'width=' + width + ',height=' + height + ',top=' + top + ',left=' + left + ',scrollbars=yes,resizable=yes';
+
+    // Open synchronously on click so browsers do not lose user activation across Firebase async awaits
+    var prePopup = null;
+    try {
+      prePopup = window.open('about:blank', 'ccGoogleAuthPopup', features);
+    } catch (openErr) {
+      prePopup = null;
+    }
+
+    if (!prePopup || prePopup.closed) {
+      authState.needsAuth = true;
+      authState.showNewTabLink = inIframe;
+      authState.notice = inIframe
+        ? 'Pop-up login diblokir di dalam preview iframe. Klik "Buka Aplikasi di Tab Baru" di bawah ini, lalu login dari tab tersebut.'
+        : 'Pop-up login diblokir browser. Klik ikon pop-up terblokir di bilah alamat browser → pilih "Always allow pop-ups..." → Done (atau aktifkan Pop-up di Setelan Situs jika memakai browser HP), lalu klik Sign in with Google lagi.';
+      updateAuthUI();
+      return;
+    }
+
+    try {
+      prePopup.document.open();
+      prePopup.document.write('<!DOCTYPE html><html><head><title>Google Sign-In</title></head><body style="margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;font-family:system-ui,-apple-system,sans-serif;background:#0f172a;color:#e2e8f0;"><div style="text-align:center;padding:24px;"><div style="font-size:15px;font-weight:600;margin-bottom:6px;">Menghubungkan ke Google Sign-In...</div><div style="font-size:13px;color:#94a3b8;">Mohon tunggu sebentar</div></div></body></html>');
+      prePopup.document.close();
+    } catch (docErr) {}
+
     authState.isSigningIn = true;
     authState.notice = '';
     authState.showNewTabLink = false;
+    updateAuthUI();
+
+    var origWindowOpen = window.open;
+    var consumedPrePopup = false;
+    window.open = function (url, target) {
+      if (!consumedPrePopup && prePopup && !prePopup.closed && typeof url === 'string' && url.indexOf('__/auth/handler') >= 0) {
+        consumedPrePopup = true;
+        window.open = origWindowOpen;
+        if (target && typeof target === 'string' && target !== '_blank') {
+          try { prePopup.name = target; } catch (nameErr) {}
+        }
+        try {
+          prePopup.location.replace(url);
+        } catch (navErr) {
+          try { prePopup.location.href = url; } catch (navErr2) {}
+        }
+        try { prePopup.focus(); } catch (focusErr) {}
+        return prePopup;
+      }
+      return origWindowOpen.apply(window, arguments);
+    };
 
     var popupPromise = authApiCtx
       ? authApiCtx.authMod.signInWithPopup(authApiCtx.auth, authApiCtx.provider).then(function (result) {
@@ -483,8 +539,6 @@
             return { ctx: ctx, result: result };
           });
         });
-
-    updateAuthUI();
 
     popupPromise
       .then(function (payload) {
@@ -505,11 +559,12 @@
       })
       .catch(function (err) {
         console.error('Google sign-in error:', err);
+        if (prePopup && !prePopup.closed) {
+          try { prePopup.close(); } catch (closeErr) {}
+        }
         cachedAccessToken = null;
         authState.needsAuth = true;
         var code = err && err.code ? String(err.code) : '';
-        var inIframe = false;
-        try { inIframe = window.self !== window.top; } catch (e) { inIframe = true; }
 
         if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
           authState.notice = 'Pop-up login ditutup sebelum selesai. Klik Sign in with Google untuk mencoba lagi.';
@@ -519,13 +574,16 @@
           authState.showNewTabLink = inIframe;
           authState.notice = inIframe
             ? 'Pop-up login diblokir di dalam preview iframe. Klik "Buka Aplikasi di Tab Baru" di bawah ini, lalu login dari tab tersebut.'
-            : 'Pop-up login diblokir browser. Klik ikon pop-up terblokir di ujung kanan bilah alamat browser → pilih "Always allow pop-ups..." → Done, lalu klik Sign in with Google lagi.';
+            : 'Pop-up login diblokir browser. Klik ikon pop-up terblokir di bilah alamat browser → pilih "Always allow pop-ups..." → Done (atau aktifkan Pop-up di Setelan Situs jika memakai browser HP), lalu klik Sign in with Google lagi.';
         } else {
           authState.notice = (err && err.message) || 'Login Google gagal. Pastikan akun sudah diizinkan di OAuth Consent Screen.';
         }
         updateAuthUI();
       })
       .finally(function () {
+        if (window.open !== origWindowOpen) {
+          window.open = origWindowOpen;
+        }
         authState.isSigningIn = false;
         updateAuthUI();
       });
