@@ -224,12 +224,15 @@
     needsAuth: !hasNativeGas,
     isSigningIn: false,
     showNewTabLink: false,
+    directAuthUrl: '',
     user: null,
     notice: ''
   };
   var cachedAccessToken = null;
   var authModulePromise = null;
   var authApiCtx = null;
+  var authAttemptSeq = 0;
+  var activeStubPopup = null;
 
   var MUTATING_WORKSPACE_RPCS = {
     runAutoFindingFromSidebar: 'Menulis hasil Auto Finding ke file Finding bulanan (Google Sheets).',
@@ -316,6 +319,17 @@
     if (noticeEl) {
       noticeEl.hidden = !authState.notice;
       noticeEl.textContent = authState.notice || '';
+    }
+    var directWrap = document.getElementById('ccDirectAuthWrap');
+    var directLink = document.getElementById('ccDirectAuthLink');
+    if (directWrap && directLink) {
+      if (authState.directAuthUrl) {
+        directLink.href = authState.directAuthUrl;
+        directWrap.hidden = false;
+      } else {
+        directLink.href = '#';
+        directWrap.hidden = true;
+      }
     }
     var newTabWrap = document.getElementById('ccAuthNewTabWrap');
     var newTabLink = document.getElementById('ccAuthNewTabLink');
@@ -469,8 +483,31 @@
       });
   }
 
+  function tryOpenAuthPopup(features) {
+    var win = null;
+    try {
+      win = window.open('about:blank', 'ccGoogleAuthPopup', features);
+    } catch (e1) {
+      win = null;
+    }
+    if (win && !win.closed) return win;
+    // Fallback without window features / about:blank for blockers that only allow plain _blank tabs
+    try {
+      win = window.open('', '_blank');
+    } catch (e2) {
+      win = null;
+    }
+    return (win && !win.closed) ? win : null;
+  }
+
   function signInWithGoogleWorkspace() {
     if (authState.isSigningIn) return;
+
+    var attemptId = ++authAttemptSeq;
+    if (activeStubPopup) {
+      activeStubPopup.closed = true;
+      activeStubPopup = null;
+    }
 
     var inIframe = false;
     try { inIframe = window.self !== window.top; } catch (e) { inIframe = true; }
@@ -482,50 +519,63 @@
     var features = 'width=' + width + ',height=' + height + ',top=' + top + ',left=' + left + ',scrollbars=yes,resizable=yes';
 
     // Open synchronously on click so browsers do not lose user activation across Firebase async awaits
-    var prePopup = null;
-    try {
-      prePopup = window.open('about:blank', 'ccGoogleAuthPopup', features);
-    } catch (openErr) {
-      prePopup = null;
-    }
+    var prePopup = tryOpenAuthPopup(features);
 
-    if (!prePopup || prePopup.closed) {
+    if (!prePopup && inIframe) {
       authState.needsAuth = true;
-      authState.showNewTabLink = inIframe;
-      authState.notice = inIframe
-        ? 'Pop-up login diblokir di dalam preview iframe. Klik "Buka Aplikasi di Tab Baru" di bawah ini, lalu login dari tab tersebut.'
-        : 'Pop-up login diblokir browser. Klik ikon pop-up terblokir di bilah alamat browser → pilih "Always allow pop-ups..." → Done (atau aktifkan Pop-up di Setelan Situs jika memakai browser HP), lalu klik Sign in with Google lagi.';
+      authState.showNewTabLink = true;
+      authState.directAuthUrl = '';
+      authState.notice = 'Pop-up login diblokir di dalam preview iframe. Klik "Buka Aplikasi di Tab Baru" di bawah ini, lalu login dari tab tersebut.';
       updateAuthUI();
       return;
     }
 
-    try {
-      prePopup.document.open();
-      prePopup.document.write('<!DOCTYPE html><html><head><title>Google Sign-In</title></head><body style="margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;font-family:system-ui,-apple-system,sans-serif;background:#0f172a;color:#e2e8f0;"><div style="text-align:center;padding:24px;"><div style="font-size:15px;font-weight:600;margin-bottom:6px;">Menghubungkan ke Google Sign-In...</div><div style="font-size:13px;color:#94a3b8;">Mohon tunggu sebentar</div></div></body></html>');
-      prePopup.document.close();
-    } catch (docErr) {}
+    if (prePopup) {
+      try {
+        prePopup.document.open();
+        prePopup.document.write('<!DOCTYPE html><html><head><title>Google Sign-In</title></head><body style="margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;font-family:system-ui,-apple-system,sans-serif;background:#0f172a;color:#e2e8f0;"><div style="text-align:center;padding:24px;"><div style="font-size:15px;font-weight:600;margin-bottom:6px;">Menghubungkan ke Google Sign-In...</div><div style="font-size:13px;color:#94a3b8;">Mohon tunggu sebentar</div></div></body></html>');
+        prePopup.document.close();
+      } catch (docErr) {}
+    } else {
+      activeStubPopup = {
+        closed: false,
+        name: '',
+        focus: function () {},
+        close: function () { this.closed = true; }
+      };
+    }
 
     authState.isSigningIn = true;
     authState.notice = '';
     authState.showNewTabLink = false;
+    authState.directAuthUrl = '';
     updateAuthUI();
 
     var origWindowOpen = window.open;
-    var consumedPrePopup = false;
+    var consumedOpen = false;
     window.open = function (url, target) {
-      if (!consumedPrePopup && prePopup && !prePopup.closed && typeof url === 'string' && url.indexOf('__/auth/handler') >= 0) {
-        consumedPrePopup = true;
+      if (!consumedOpen && typeof url === 'string' && url.indexOf('__/auth/handler') >= 0) {
+        consumedOpen = true;
         window.open = origWindowOpen;
-        if (target && typeof target === 'string' && target !== '_blank') {
-          try { prePopup.name = target; } catch (nameErr) {}
+        if (prePopup && !prePopup.closed) {
+          if (target && typeof target === 'string' && target !== '_blank') {
+            try { prePopup.name = target; } catch (nameErr) {}
+          }
+          try {
+            prePopup.location.replace(url);
+          } catch (navErr) {
+            try { prePopup.location.href = url; } catch (navErr2) {}
+          }
+          try { prePopup.focus(); } catch (focusErr) {}
+          return prePopup;
         }
-        try {
-          prePopup.location.replace(url);
-        } catch (navErr) {
-          try { prePopup.location.href = url; } catch (navErr2) {}
+        if (activeStubPopup && attemptId === authAttemptSeq) {
+          authState.directAuthUrl = url;
+          authState.isSigningIn = false;
+          authState.notice = 'Pop-up otomatis diblokir browser. Klik tombol biru "Buka Login Google di Tab Baru" di bawah ini, lalu selesaikan login di tab tersebut.';
+          updateAuthUI();
+          return activeStubPopup;
         }
-        try { prePopup.focus(); } catch (focusErr) {}
-        return prePopup;
       }
       return origWindowOpen.apply(window, arguments);
     };
@@ -542,28 +592,37 @@
 
     popupPromise
       .then(function (payload) {
+        if (attemptId !== authAttemptSeq) return;
         var ctx = payload.ctx;
         var result = payload.result;
         var credential = ctx.authMod.GoogleAuthProvider.credentialFromResult(result);
         if (!credential || !credential.accessToken) {
           throw new Error('Token akses Google Drive & Sheets tidak diterima. Pastikan Anda mencentang izin Drive & Sheets saat login.');
         }
+        activeStubPopup = null;
         cachedAccessToken = credential.accessToken;
         authState.user = result.user;
         authState.needsAuth = false;
         authState.isCheckingAuth = false;
         authState.notice = '';
         authState.showNewTabLink = false;
+        authState.directAuthUrl = '';
         updateAuthUI();
         handleAuthorizedSession();
       })
       .catch(function (err) {
+        if (attemptId !== authAttemptSeq) return;
         console.error('Google sign-in error:', err);
         if (prePopup && !prePopup.closed) {
           try { prePopup.close(); } catch (closeErr) {}
         }
+        if (activeStubPopup) {
+          activeStubPopup.closed = true;
+          activeStubPopup = null;
+        }
         cachedAccessToken = null;
         authState.needsAuth = true;
+        authState.directAuthUrl = '';
         var code = err && err.code ? String(err.code) : '';
 
         if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
@@ -574,26 +633,34 @@
           authState.showNewTabLink = inIframe;
           authState.notice = inIframe
             ? 'Pop-up login diblokir di dalam preview iframe. Klik "Buka Aplikasi di Tab Baru" di bawah ini, lalu login dari tab tersebut.'
-            : 'Pop-up login diblokir browser. Klik ikon pop-up terblokir di bilah alamat browser → pilih "Always allow pop-ups..." → Done (atau aktifkan Pop-up di Setelan Situs jika memakai browser HP), lalu klik Sign in with Google lagi.';
+            : 'Pop-up login diblokir browser. Izinkan pop-up untuk situs ini pada pengaturan browser, lalu klik Sign in with Google lagi.';
         } else {
           authState.notice = (err && err.message) || 'Login Google gagal. Pastikan akun sudah diizinkan di OAuth Consent Screen.';
         }
         updateAuthUI();
       })
       .finally(function () {
-        if (window.open !== origWindowOpen) {
-          window.open = origWindowOpen;
+        if (attemptId === authAttemptSeq) {
+          if (window.open !== origWindowOpen) {
+            window.open = origWindowOpen;
+          }
+          authState.isSigningIn = false;
+          updateAuthUI();
         }
-        authState.isSigningIn = false;
-        updateAuthUI();
       });
   }
 
   function signOutWorkspace() {
+    authAttemptSeq++;
+    if (activeStubPopup) {
+      activeStubPopup.closed = true;
+      activeStubPopup = null;
+    }
     cachedAccessToken = null;
     authState.user = null;
     authState.needsAuth = true;
     authState.notice = '';
+    authState.directAuthUrl = '';
     updateAuthUI();
     if (authApiCtx) {
       authApiCtx.auth.signOut().catch(function () {});
@@ -1588,6 +1655,13 @@
     var googleSignInBtn = document.getElementById('ccGoogleSignInBtn');
     if (googleSignInBtn) {
       googleSignInBtn.addEventListener('click', signInWithGoogleWorkspace);
+    }
+    var directAuthLink = document.getElementById('ccDirectAuthLink');
+    if (directAuthLink) {
+      directAuthLink.addEventListener('click', function () {
+        authState.notice = 'Halaman login Google dibuka di tab baru. Selesaikan login di tab tersebut — dashboard akan terbuka otomatis setelah berhasil.';
+        updateAuthUI();
+      });
     }
 
     document.addEventListener('click', function (e) {
