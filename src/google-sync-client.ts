@@ -181,9 +181,14 @@ export function fetchGoogleJson<T = any>(
   return resp.bodyText ? (JSON.parse(resp.bodyText) as T) : ({} as T);
 }
 
-const verifiedTokenCache = new Map<string, { sub: string; email: string; name?: string; expiresAt: number }>();
+const REQUIRED_WORKSPACE_SCOPES = [
+  'https://www.googleapis.com/auth/drive',
+  'https://www.googleapis.com/auth/spreadsheets'
+];
 
-export function verifyGoogleAccessToken(token: string): { sub: string; email: string; name?: string } {
+const verifiedTokenCache = new Map<string, { sub: string; email: string; name?: string; scopes: string[]; expiresAt: number }>();
+
+export function verifyGoogleAccessToken(token: string): { sub: string; email: string; name?: string; scopes: string[] } {
   const trimmed = String(token || '').trim();
   if (!trimmed) {
     throw new GoogleWorkspaceError('Token Google OAuth tidak ditemukan. Silakan Sign in with Google.', 401);
@@ -192,20 +197,55 @@ export function verifyGoogleAccessToken(token: string): { sub: string; email: st
   const key = crypto.createHash('sha256').update(trimmed).digest('hex');
   const cached = verifiedTokenCache.get(key);
   if (cached && cached.expiresAt > Date.now()) {
-    return { sub: cached.sub, email: cached.email, name: cached.name };
+    return { sub: cached.sub, email: cached.email, name: cached.name, scopes: cached.scopes };
   }
 
-  const info = fetchGoogleJson<{ sub?: string; email?: string; name?: string }>(
-    trimmed,
-    'https://www.googleapis.com/oauth2/v3/userinfo'
-  );
-  if (!info.email && !info.sub) {
+  let tokenInfo: { sub?: string; email?: string; scope?: string };
+  try {
+    tokenInfo = fetchGoogleJson<{ sub?: string; email?: string; scope?: string }>(
+      trimmed,
+      'https://oauth2.googleapis.com/tokeninfo'
+    );
+  } catch (err: any) {
+    if (err instanceof GoogleWorkspaceError && (err.statusCode === 400 || err.statusCode === 401)) {
+      throw new GoogleWorkspaceError('Sesi Google OAuth kedaluwarsa atau tidak valid. Silakan login ulang.', 401);
+    }
+    throw err;
+  }
+
+  const grantedScopes = String(tokenInfo.scope || '').split(/\s+/).filter(Boolean);
+  const scopeSet = new Set(grantedScopes);
+  const missingScopes = REQUIRED_WORKSPACE_SCOPES.filter(sc => !scopeSet.has(sc));
+  if (missingScopes.length > 0) {
+    throw new GoogleWorkspaceError(
+      'Izin Google Drive & Google Sheets belum dicentang saat login Google. Klik Sign in with Google ulang, lalu pastikan mencentang semua kotak izin (Pilih semua / Google Drive & Google Sheets) sebelum menekan Lanjutkan.',
+      401
+    );
+  }
+
+  let email = tokenInfo.email || '';
+  let sub = tokenInfo.sub || '';
+  let name: string | undefined;
+
+  if (!email || !sub) {
+    const info = fetchGoogleJson<{ sub?: string; email?: string; name?: string }>(
+      trimmed,
+      'https://www.googleapis.com/oauth2/v3/userinfo'
+    );
+    email = email || info.email || '';
+    sub = sub || info.sub || '';
+    name = info.name;
+  }
+
+  if (!email && !sub) {
     throw new GoogleWorkspaceError('Akun Google tidak terverifikasi. Silakan login ulang.', 401);
   }
+
   const user = {
-    sub: info.sub || info.email || 'google-user',
-    email: info.email || 'costcontrol@jusantara.local',
-    name: info.name
+    sub: sub || email || 'google-user',
+    email: email || 'costcontrol@jusantara.local',
+    name,
+    scopes: grantedScopes
   };
   verifiedTokenCache.set(key, { ...user, expiresAt: Date.now() + 60_000 });
   if (verifiedTokenCache.size > 200) {

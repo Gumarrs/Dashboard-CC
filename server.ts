@@ -79,6 +79,33 @@ app.get('/', (req, res) => {
   }
 });
 
+app.post('/api/auth-verify', (req, res) => {
+  const authHeader = String(req.headers.authorization || '');
+  const match = /^Bearer\s+(.+)$/i.exec(authHeader);
+  const accessToken = match ? match[1].trim() : '';
+
+  if (!accessToken) {
+    res.status(401).json({
+      ok: false,
+      unauthorized: true,
+      error: 'Token Google OAuth tidak ditemukan. Silakan Sign in with Google.'
+    });
+    return;
+  }
+
+  try {
+    const user = verifyGoogleAccessToken(accessToken);
+    res.json({ ok: true, email: user.email, scopes: user.scopes });
+  } catch (err: any) {
+    const status = err instanceof GoogleWorkspaceError ? err.statusCode : 401;
+    res.status(status).json({
+      ok: false,
+      unauthorized: status === 401,
+      error: err?.message || String(err)
+    });
+  }
+});
+
 app.post('/api/rpc/:fn', (req, res) => {
   const fnName = req.params.fn;
   const args = Array.isArray(req.body?.args) ? req.body.args : [];
@@ -103,11 +130,13 @@ app.post('/api/rpc/:fn', (req, res) => {
     res.json({ ok: true, result });
   } catch (err: any) {
     if (err instanceof GoogleWorkspaceError) {
-      if (err.statusCode === 401) {
+      if (err.statusCode === 401 || /insufficient.*scope/i.test(err.message)) {
         res.status(401).json({
           ok: false,
           unauthorized: true,
-          error: err.message
+          error: /insufficient.*scope/i.test(err.message)
+            ? 'Izin Google Drive & Google Sheets belum dicentang saat login Google. Klik Sign in with Google ulang, lalu pastikan mencentang semua kotak izin (Pilih semua / Google Drive & Google Sheets) sebelum menekan Lanjutkan.'
+            : err.message
         });
         return;
       }

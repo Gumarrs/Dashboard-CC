@@ -416,6 +416,27 @@
     }
   }
 
+  function verifyWorkspaceTokenScopes(accessToken) {
+    return fetch('/api/auth-verify', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + accessToken
+      },
+      body: '{}'
+    })
+      .then(function (r) {
+        return r.text().then(function (txt) {
+          var payload = null;
+          try { payload = JSON.parse(txt); } catch (e) {}
+          if (!r.ok || !payload || !payload.ok) {
+            throw new Error((payload && payload.error) || 'Izin Google Drive & Google Sheets belum diberikan saat login.');
+          }
+          return payload;
+        });
+      });
+  }
+
   function initWorkspaceAuth() {
     if (hasNativeGas) {
       authState.isCheckingAuth = false;
@@ -431,14 +452,16 @@
             if (redirRes) {
               var cred = ctx.authMod.GoogleAuthProvider.credentialFromResult(redirRes);
               if (cred && cred.accessToken) {
-                cachedAccessToken = cred.accessToken;
-                authState.user = redirRes.user;
-                authState.needsAuth = false;
-                authState.isCheckingAuth = false;
-                authState.notice = '';
-                authState.showNewTabLink = false;
-                updateAuthUI();
-                handleAuthorizedSession();
+                return verifyWorkspaceTokenScopes(cred.accessToken).then(function () {
+                  cachedAccessToken = cred.accessToken;
+                  authState.user = redirRes.user;
+                  authState.needsAuth = false;
+                  authState.isCheckingAuth = false;
+                  authState.notice = '';
+                  authState.showNewTabLink = false;
+                  updateAuthUI();
+                  handleAuthorizedSession();
+                });
               } else {
                 authState.notice = 'Sesi Google berhasil masuk, tetapi izin akses Drive & Sheets belum diterima. Silakan klik Sign in with Google lagi.';
               }
@@ -599,16 +622,19 @@
         if (!credential || !credential.accessToken) {
           throw new Error('Token akses Google Drive & Sheets tidak diterima. Pastikan Anda mencentang izin Drive & Sheets saat login.');
         }
-        activeStubPopup = null;
-        cachedAccessToken = credential.accessToken;
-        authState.user = result.user;
-        authState.needsAuth = false;
-        authState.isCheckingAuth = false;
-        authState.notice = '';
-        authState.showNewTabLink = false;
-        authState.directAuthUrl = '';
-        updateAuthUI();
-        handleAuthorizedSession();
+        return verifyWorkspaceTokenScopes(credential.accessToken).then(function () {
+          if (attemptId !== authAttemptSeq) return;
+          activeStubPopup = null;
+          cachedAccessToken = credential.accessToken;
+          authState.user = result.user;
+          authState.needsAuth = false;
+          authState.isCheckingAuth = false;
+          authState.notice = '';
+          authState.showNewTabLink = false;
+          authState.directAuthUrl = '';
+          updateAuthUI();
+          handleAuthorizedSession();
+        });
       })
       .catch(function (err) {
         if (attemptId !== authAttemptSeq) return;
