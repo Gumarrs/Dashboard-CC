@@ -1,4 +1,8 @@
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 export class GoogleWorkspaceError extends Error {
   public readonly statusCode: number;
@@ -28,19 +32,24 @@ const ALLOWED_HOSTS = new Set([
   'oauth2.googleapis.com'
 ]);
 
-const raw = fs.readFileSync(0, 'utf8');
+const [inFile, outFile] = process.argv.slice(1);
+const raw = fs.readFileSync(inFile, 'utf8');
 const req = JSON.parse(raw);
+
+const writeOut = (obj) => {
+  fs.writeFileSync(outFile, JSON.stringify(obj), 'utf8');
+};
 
 let parsed;
 try {
   parsed = new URL(req.url);
 } catch {
-  process.stdout.write(JSON.stringify({ ok: false, status: 400, contentType: 'text/plain', bodyText: 'Invalid URL' }));
+  writeOut({ ok: false, status: 400, contentType: 'text/plain', bodyText: 'Invalid URL' });
   process.exit(0);
 }
 
 if (parsed.protocol !== 'https:' || !ALLOWED_HOSTS.has(parsed.hostname)) {
-  process.stdout.write(JSON.stringify({ ok: false, status: 403, contentType: 'text/plain', bodyText: 'Blocked host: ' + parsed.hostname }));
+  writeOut({ ok: false, status: 403, contentType: 'text/plain', bodyText: 'Blocked host: ' + parsed.hostname });
   process.exit(0);
 }
 
@@ -64,20 +73,20 @@ const contentType = resp.headers.get('content-type') || 'application/octet-strea
 
 if (req.binary) {
   const ab = await resp.arrayBuffer();
-  process.stdout.write(JSON.stringify({
+  writeOut({
     ok: resp.ok,
     status: resp.status,
     contentType,
     bodyBase64: Buffer.from(ab).toString('base64')
-  }));
+  });
 } else {
   const bodyText = await resp.text();
-  process.stdout.write(JSON.stringify({
+  writeOut({
     ok: resp.ok,
     status: resp.status,
     contentType,
     bodyText
-  }));
+  });
 }
 `;
 
@@ -102,21 +111,33 @@ export function syncGoogleRequest(
     binary: !!opts.binary
   };
 
-  let stdout = '';
+  const id = crypto.randomBytes(8).toString('hex');
+  const tmpDir = os.tmpdir();
+  const inFile = path.join(tmpDir, `cc-gsync-in-${id}.json`);
+  const outFile = path.join(tmpDir, `cc-gsync-out-${id}.json`);
+
+  let rawOut = '';
   try {
-    stdout = execFileSync(process.execPath, ['--input-type=module', '-e', SYNC_FETCH_SCRIPT], {
-      input: JSON.stringify(payload),
+    fs.writeFileSync(inFile, JSON.stringify(payload), 'utf8');
+    execFileSync(process.execPath, ['--input-type=module', '-e', SYNC_FETCH_SCRIPT, inFile, outFile], {
+      stdio: ['ignore', 'pipe', 'pipe'],
       encoding: 'utf8',
-      maxBuffer: 64 * 1024 * 1024,
-      timeout: 60000
+      maxBuffer: 8 * 1024 * 1024,
+      timeout: 120000
     });
+    rawOut = fs.readFileSync(outFile, 'utf8');
   } catch (err: any) {
-    throw new GoogleWorkspaceError('Gagal menghubungi Google Workspace API: ' + (err?.message || String(err)), 502);
+    const stderr = err?.stderr ? String(err.stderr).trim() : '';
+    const detail = stderr || err?.message || String(err);
+    throw new GoogleWorkspaceError('Gagal menghubungi Google Workspace API: ' + detail, 502);
+  } finally {
+    try { fs.unlinkSync(inFile); } catch {}
+    try { fs.unlinkSync(outFile); } catch {}
   }
 
   let parsed: SyncHttpResponse;
   try {
-    parsed = JSON.parse(stdout);
+    parsed = JSON.parse(rawOut);
   } catch {
     throw new GoogleWorkspaceError('Respons tidak valid dari Google Workspace API.', 502);
   }
@@ -160,11 +181,20 @@ export function fetchGoogleJson<T = any>(
   return resp.bodyText ? (JSON.parse(resp.bodyText) as T) : ({} as T);
 }
 
+const verifiedTokenCache = new Map<string, { sub: string; email: string; name?: string; expiresAt: number }>();
+
 export function verifyGoogleAccessToken(token: string): { sub: string; email: string; name?: string } {
   const trimmed = String(token || '').trim();
   if (!trimmed) {
     throw new GoogleWorkspaceError('Token Google OAuth tidak ditemukan. Silakan Sign in with Google.', 401);
   }
+
+  const key = crypto.createHash('sha256').update(trimmed).digest('hex');
+  const cached = verifiedTokenCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { sub: cached.sub, email: cached.email, name: cached.name };
+  }
+
   const info = fetchGoogleJson<{ sub?: string; email?: string; name?: string }>(
     trimmed,
     'https://www.googleapis.com/oauth2/v3/userinfo'
@@ -172,9 +202,15 @@ export function verifyGoogleAccessToken(token: string): { sub: string; email: st
   if (!info.email && !info.sub) {
     throw new GoogleWorkspaceError('Akun Google tidak terverifikasi. Silakan login ulang.', 401);
   }
-  return {
+  const user = {
     sub: info.sub || info.email || 'google-user',
     email: info.email || 'costcontrol@jusantara.local',
     name: info.name
   };
+  verifiedTokenCache.set(key, { ...user, expiresAt: Date.now() + 60_000 });
+  if (verifiedTokenCache.size > 200) {
+    const firstKey = verifiedTokenCache.keys().next().value;
+    if (firstKey) verifiedTokenCache.delete(firstKey);
+  }
+  return user;
 }

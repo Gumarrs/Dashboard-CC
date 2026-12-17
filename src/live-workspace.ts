@@ -306,7 +306,7 @@ export function createLiveWorkspaceServices(
     const url =
       `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(ss.id)}` +
       `?ranges=${encodeURIComponent(rangeParam)}&includeGridData=true` +
-      `&fields=sheets(data(rowData(values(userEnteredValue,effectiveValue,formattedValue,effectiveFormat(backgroundColor,textFormat(foregroundColor,bold),numberFormat),dataValidation))))`;
+      `&fields=sheets(data(rowData(values(effectiveValue,formattedValue,effectiveFormat(backgroundColor,textFormat(foregroundColor,bold),numberFormat),dataValidation))))`;
     const data = fetchGoogleJson<any>(accessToken, url);
     const rowData: any[] = data?.sheets?.[0]?.data?.[0]?.rowData || [];
     sheet.rows = rowData.map(r => {

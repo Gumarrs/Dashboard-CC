@@ -13,6 +13,7 @@ import {
   type MockSpreadsheetModel
 } from './mock-drive-sheets.js';
 import { GAS_BUNDLE } from './gas-bundle.js';
+import { createLiveWorkspaceServices } from './live-workspace.js';
 
 const MIME_MAP = {
   GOOGLE_SHEETS: 'application/vnd.google-apps.spreadsheet',
@@ -132,6 +133,8 @@ export class GasSandbox {
   private store: MockDriveSheetsStore;
   private cache = new Map<string, string>();
   private properties = new Map<string, string>();
+  private userCaches = new Map<string, Map<string, string>>();
+  private userProperties = new Map<string, Map<string, string>>();
   private triggers: any[] = [];
   private context: vm.Context;
   private viewsDir: string;
@@ -999,5 +1002,93 @@ export class GasSandbox {
       throw new Error(`Function "${fnName}" tidak ditemukan di Cost Control Dashboard.`);
     }
     return fn(...args);
+  }
+
+  private getUserMap(store: Map<string, Map<string, string>>, userKey: string): Map<string, string> {
+    let m = store.get(userKey);
+    if (!m) {
+      m = new Map<string, string>();
+      store.set(userKey, m);
+    }
+    return m;
+  }
+
+  public invokeLive(
+    fnName: string,
+    args: any[] = [],
+    accessToken: string,
+    userEmail: string,
+    userKey = userEmail
+  ): any {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(fnName)) {
+      throw new Error(`Nama function tidak valid: ${fnName}`);
+    }
+    const fn = this.context[fnName];
+    if (typeof fn !== 'function') {
+      throw new Error(`Function "${fnName}" tidak ditemukan di Cost Control Dashboard.`);
+    }
+
+    const live = createLiveWorkspaceServices(accessToken, userEmail, (bytes, contentType, name) =>
+      this.wrapBlob(bytes, contentType, name)
+    );
+    const uCache = this.getUserMap(this.userCaches, userKey);
+    const uProps = this.getUserMap(this.userProperties, userKey);
+
+    const prevSpreadsheetApp = this.context.SpreadsheetApp;
+    const prevDriveApp = this.context.DriveApp;
+    const prevDrive = this.context.Drive;
+    const prevSession = this.context.Session;
+    const prevCacheService = this.context.CacheService;
+    const prevPropertiesService = this.context.PropertiesService;
+
+    this.context.SpreadsheetApp = live.SpreadsheetApp;
+    this.context.DriveApp = live.DriveApp;
+    this.context.Drive = live.Drive;
+    this.context.Session = {
+      getEffectiveUser: () => ({ getEmail: () => userEmail }),
+      getActiveUser: () => ({ getEmail: () => userEmail }),
+      getScriptTimeZone: () => 'Asia/Jakarta'
+    };
+    this.context.CacheService = {
+      getScriptCache: () => ({
+        get: (k: string) => uCache.get(k) ?? null,
+        getAll: (keys: string[]) => {
+          const out: Record<string, string> = {};
+          for (const k of keys) {
+            const v = uCache.get(k);
+            if (v !== undefined) out[k] = v;
+          }
+          return out;
+        },
+        put: (k: string, v: string) => { uCache.set(k, String(v)); },
+        putAll: (map: Record<string, string>) => {
+          for (const [k, v] of Object.entries(map)) uCache.set(k, String(v));
+        },
+        remove: (k: string) => { uCache.delete(k); },
+        removeAll: (keys: string[]) => { keys.forEach(k => uCache.delete(k)); }
+      })
+    };
+    this.context.PropertiesService = {
+      getScriptProperties: () => ({
+        getProperty: (k: string) => uProps.get(k) ?? null,
+        setProperty: (k: string, v: string) => { uProps.set(k, String(v)); },
+        setProperties: (obj: Record<string, string>) => {
+          for (const [k, v] of Object.entries(obj)) uProps.set(k, String(v));
+        },
+        deleteProperty: (k: string) => { uProps.delete(k); },
+        getProperties: () => Object.fromEntries(uProps.entries())
+      })
+    };
+
+    try {
+      return fn(...args);
+    } finally {
+      this.context.SpreadsheetApp = prevSpreadsheetApp;
+      this.context.DriveApp = prevDriveApp;
+      this.context.Drive = prevDrive;
+      this.context.Session = prevSession;
+      this.context.CacheService = prevCacheService;
+      this.context.PropertiesService = prevPropertiesService;
+    }
   }
 }

@@ -350,7 +350,15 @@
   function ensureFirebaseAuthCtx() {
     if (authModulePromise) return authModulePromise;
     authModulePromise = fetch('/api/auth-config')
-      .then(function (r) { return r.json(); })
+      .then(function (r) {
+        return r.text().then(function (txt) {
+          try {
+            return JSON.parse(txt);
+          } catch (e) {
+            throw new Error('Endpoint /api/auth-config tidak mengembalikan JSON (HTTP ' + r.status + ').');
+          }
+        });
+      })
       .then(function (cfgRes) {
         if (!cfgRes || !cfgRes.ok || !cfgRes.firebaseConfig) {
           throw new Error((cfgRes && cfgRes.error) || 'Konfigurasi Google OAuth tidak tersedia.');
@@ -365,10 +373,14 @@
           var auth = authMod.getAuth(app);
           var provider = new authMod.GoogleAuthProvider();
           (cfgRes.scopes || []).forEach(function (sc) { provider.addScope(sc); });
-          provider.setCustomParameters({ prompt: 'consent', access_type: 'online' });
+          provider.setCustomParameters({ prompt: 'select_account consent', access_type: 'online' });
           authApiCtx = { auth: auth, authMod: authMod, provider: provider };
           return authApiCtx;
         });
+      })
+      .catch(function (err) {
+        authModulePromise = null;
+        throw err;
       });
     return authModulePromise;
   }
@@ -442,9 +454,16 @@
       .catch(function (err) {
         cachedAccessToken = null;
         authState.needsAuth = true;
-        authState.notice = (err && err.code === 'auth/popup-closed-by-user')
-          ? 'Login dibatalkan. Silakan klik tombol Sign in with Google untuk melanjutkan.'
-          : ((err && err.message) || 'Login Google gagal. Pastikan pop-up browser diizinkan.');
+        var code = err && err.code ? String(err.code) : '';
+        if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+          authState.notice = 'Login dibatalkan. Silakan klik tombol Sign in with Google untuk melanjutkan.';
+        } else if (code === 'auth/unauthorized-domain') {
+          authState.notice = 'Domain aplikasi (' + window.location.hostname + ') belum terdaftar di Firebase Authorized Domains.';
+        } else if (code === 'auth/popup-blocked') {
+          authState.notice = 'Pop-up login diblokir browser. Izinkan pop-up untuk situs ini lalu coba lagi.';
+        } else {
+          authState.notice = (err && err.message) || 'Login Google gagal. Pastikan akun sudah diizinkan di OAuth Consent Screen.';
+        }
         updateAuthUI();
       })
       .finally(function () {
@@ -511,7 +530,13 @@
                 body: JSON.stringify({ args: args })
               })
                 .then(function (resp) {
-                  return resp.json().then(function (payload) {
+                  return resp.text().then(function (txt) {
+                    var payload = null;
+                    try {
+                      payload = JSON.parse(txt);
+                    } catch (e) {
+                      throw new Error('Server mengembalikan respons non-JSON (HTTP ' + resp.status + ').');
+                    }
                     return { status: resp.status, payload: payload };
                   });
                 })
