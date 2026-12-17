@@ -229,6 +229,9 @@
     notice: ''
   };
   var cachedAccessToken = null;
+  var hasServerSession = false;
+  var preferredEmail = 'qcc@jusantara.com';
+  var needsConsentPrompt = false;
   var authModulePromise = null;
   var authApiCtx = null;
   var authAttemptSeq = 0;
@@ -300,6 +303,8 @@
     var signedOutEl = document.getElementById('ccAuthSignedOutState');
     var noticeEl = document.getElementById('ccAuthNotice');
     var signInBtn = document.getElementById('ccGoogleSignInBtn');
+    var signInLabel = document.getElementById('ccGoogleSignInLabel');
+    var switchBtn = document.getElementById('ccGoogleSwitchAccountBtn');
     var signOutBtn = document.getElementById('ccPopSignOut');
 
     if (hasNativeGas) {
@@ -340,8 +345,17 @@
     if (signInBtn) {
       signInBtn.disabled = !!authState.isSigningIn;
     }
+    if (switchBtn) {
+      switchBtn.disabled = !!authState.isSigningIn;
+    }
+    if (signInLabel) {
+      var targetHint = (authState.user && authState.user.email) || preferredEmail;
+      signInLabel.textContent = targetHint
+        ? 'Lanjutkan dengan ' + targetHint
+        : 'Sign in with Google';
+    }
     if (signOutBtn) {
-      signOutBtn.hidden = !authState.user;
+      signOutBtn.hidden = !authState.user && !hasServerSession;
     }
 
     var nameEl = document.getElementById('ccUserName');
@@ -370,7 +384,7 @@
 
   function ensureFirebaseAuthCtx() {
     if (authModulePromise) return authModulePromise;
-    authModulePromise = fetch('/api/auth-config')
+    authModulePromise = fetch('/api/auth-config', { credentials: 'same-origin' })
       .then(function (r) {
         return r.text().then(function (txt) {
           try {
@@ -384,6 +398,9 @@
         if (!cfgRes || !cfgRes.ok || !cfgRes.firebaseConfig) {
           throw new Error((cfgRes && cfgRes.error) || 'Konfigurasi Google OAuth tidak tersedia.');
         }
+        if (cfgRes.preferredEmail) {
+          preferredEmail = String(cfgRes.preferredEmail).trim() || preferredEmail;
+        }
         return Promise.all([
           import('https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js'),
           import('https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js')
@@ -394,7 +411,7 @@
           var auth = authMod.getAuth(app);
           var provider = new authMod.GoogleAuthProvider();
           (cfgRes.scopes || []).forEach(function (sc) { provider.addScope(sc); });
-          provider.setCustomParameters({ prompt: 'select_account consent', access_type: 'online' });
+          provider.setCustomParameters({ login_hint: preferredEmail, access_type: 'online' });
           authApiCtx = { auth: auth, authMod: authMod, provider: provider };
           return authApiCtx;
         });
@@ -404,6 +421,21 @@
         throw err;
       });
     return authModulePromise;
+  }
+
+  function configureAuthProviderPrompt(ctx, opts) {
+    opts = opts || {};
+    var params = { access_type: 'online' };
+    if (opts.forceAccountPicker) {
+      params.prompt = 'select_account consent';
+    } else {
+      var targetEmail = (authState.user && authState.user.email) || preferredEmail || 'qcc@jusantara.com';
+      if (targetEmail) params.login_hint = targetEmail;
+      if (opts.forceConsent || needsConsentPrompt) {
+        params.prompt = 'consent';
+      }
+    }
+    ctx.provider.setCustomParameters(params);
   }
 
   function handleAuthorizedSession() {
@@ -416,24 +448,68 @@
     }
   }
 
-  function verifyWorkspaceTokenScopes(accessToken) {
+  function verifyWorkspaceTokenScopes(accessToken, displayName) {
     return fetch('/api/auth-verify', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
         'Authorization': 'Bearer ' + accessToken
       },
-      body: '{}'
+      body: JSON.stringify({ displayName: displayName || '' })
     })
       .then(function (r) {
         return r.text().then(function (txt) {
           var payload = null;
           try { payload = JSON.parse(txt); } catch (e) {}
           if (!r.ok || !payload || !payload.ok) {
-            throw new Error((payload && payload.error) || 'Izin Google Drive & Google Sheets belum diberikan saat login.');
+            var msg = (payload && payload.error) || 'Izin Google Drive & Google Sheets belum diberikan saat login.';
+            if (/belum dicentang/i.test(msg)) {
+              needsConsentPrompt = true;
+            }
+            throw new Error(msg);
           }
+          needsConsentPrompt = false;
+          hasServerSession = true;
           return payload;
         });
+      });
+  }
+
+  function restoreWorkspaceSession() {
+    return fetch('/api/auth-session', {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: {
+        'X-Requested-With': 'XMLHttpRequest'
+      }
+    })
+      .then(function (r) {
+        if (!r.ok) return null;
+        return r.json().catch(function () { return null; });
+      })
+      .then(function (payload) {
+        if (payload && payload.ok && payload.authenticated) {
+          hasServerSession = true;
+          authState.user = {
+            email: payload.email || '',
+            displayName: payload.name || payload.email || 'Google User'
+          };
+          authState.needsAuth = false;
+          authState.isCheckingAuth = false;
+          authState.notice = '';
+          authState.showNewTabLink = false;
+          updateAuthUI();
+          handleAuthorizedSession();
+          return payload;
+        }
+        hasServerSession = false;
+        return null;
+      })
+      .catch(function () {
+        hasServerSession = false;
+        return null;
       });
   }
 
@@ -445,6 +521,9 @@
       return;
     }
     updateAuthUI();
+
+    var sessionRestorePromise = restoreWorkspaceSession();
+
     ensureFirebaseAuthCtx()
       .then(function (ctx) {
         return ctx.authMod.getRedirectResult(ctx.auth)
@@ -452,8 +531,10 @@
             if (redirRes) {
               var cred = ctx.authMod.GoogleAuthProvider.credentialFromResult(redirRes);
               if (cred && cred.accessToken) {
-                return verifyWorkspaceTokenScopes(cred.accessToken).then(function () {
+                var uName = (redirRes.user && redirRes.user.displayName) || '';
+                return verifyWorkspaceTokenScopes(cred.accessToken, uName).then(function () {
                   cachedAccessToken = cred.accessToken;
+                  hasServerSession = true;
                   authState.user = redirRes.user;
                   authState.needsAuth = false;
                   authState.isCheckingAuth = false;
@@ -463,7 +544,7 @@
                   handleAuthorizedSession();
                 });
               } else {
-                authState.notice = 'Sesi Google berhasil masuk, tetapi izin akses Drive & Sheets belum diterima. Silakan klik Sign in with Google lagi.';
+                authState.notice = 'Sesi Google berhasil masuk, tetapi izin akses Drive & Sheets belum diterima. Silakan klik tombol masuk lagi.';
               }
             }
           })
@@ -476,33 +557,46 @@
             }
           })
           .then(function () {
-            ctx.authMod.onAuthStateChanged(ctx.auth, function (user) {
-              if (user && cachedAccessToken) {
-                authState.user = user;
-                authState.needsAuth = false;
-                authState.isCheckingAuth = false;
-                authState.notice = '';
-                authState.showNewTabLink = false;
-                updateAuthUI();
-                handleAuthorizedSession();
-              } else if (!authState.isSigningIn) {
-                authState.user = user || null;
-                cachedAccessToken = null;
-                authState.needsAuth = true;
-                authState.isCheckingAuth = false;
-                if (user && user.email && !authState.notice) {
-                  authState.notice = 'Akun Google (' + user.email + ') terdeteksi. Klik Sign in with Google untuk mengaktifkan akses Drive & Sheets pada sesi ini.';
+            return sessionRestorePromise.then(function () {
+              ctx.authMod.onAuthStateChanged(ctx.auth, function (user) {
+                if (user && cachedAccessToken) {
+                  authState.user = user;
+                  authState.needsAuth = false;
+                  authState.isCheckingAuth = false;
+                  authState.notice = '';
+                  authState.showNewTabLink = false;
+                  updateAuthUI();
+                  handleAuthorizedSession();
+                } else if (hasServerSession) {
+                  if (user && (!authState.user || !authState.user.email || authState.user.email === user.email)) {
+                    authState.user = user;
+                  }
+                  authState.needsAuth = false;
+                  authState.isCheckingAuth = false;
+                  authState.notice = '';
+                  updateAuthUI();
+                } else if (!authState.isSigningIn) {
+                  authState.user = user || null;
+                  cachedAccessToken = null;
+                  authState.needsAuth = true;
+                  authState.isCheckingAuth = false;
+                  if (user && user.email && !authState.notice) {
+                    authState.notice = 'Akun Google (' + user.email + ') terdeteksi. Klik tombol di bawah untuk mengaktifkan kembali sesi Drive & Sheets (~1 jam).';
+                  }
+                  updateAuthUI();
                 }
-                updateAuthUI();
-              }
+              });
             });
           });
       })
       .catch(function (err) {
-        authState.isCheckingAuth = false;
-        authState.needsAuth = true;
-        authState.notice = err && err.message ? err.message : 'Gagal menyiapkan layanan autentikasi Google.';
-        updateAuthUI();
+        sessionRestorePromise.then(function (restored) {
+          if (restored) return;
+          authState.isCheckingAuth = false;
+          authState.needsAuth = true;
+          authState.notice = err && err.message ? err.message : 'Gagal menyiapkan layanan autentikasi Google.';
+          updateAuthUI();
+        });
       });
   }
 
@@ -523,8 +617,9 @@
     return (win && !win.closed) ? win : null;
   }
 
-  function signInWithGoogleWorkspace() {
+  function signInWithGoogleWorkspace(opts) {
     if (authState.isSigningIn) return;
+    opts = opts || {};
 
     var attemptId = ++authAttemptSeq;
     if (activeStubPopup) {
@@ -603,15 +698,16 @@
       return origWindowOpen.apply(window, arguments);
     };
 
+    var runSignInWithCtx = function (ctx) {
+      configureAuthProviderPrompt(ctx, opts);
+      return ctx.authMod.signInWithPopup(ctx.auth, ctx.provider).then(function (result) {
+        return { ctx: ctx, result: result };
+      });
+    };
+
     var popupPromise = authApiCtx
-      ? authApiCtx.authMod.signInWithPopup(authApiCtx.auth, authApiCtx.provider).then(function (result) {
-          return { ctx: authApiCtx, result: result };
-        })
-      : ensureFirebaseAuthCtx().then(function (ctx) {
-          return ctx.authMod.signInWithPopup(ctx.auth, ctx.provider).then(function (result) {
-            return { ctx: ctx, result: result };
-          });
-        });
+      ? runSignInWithCtx(authApiCtx)
+      : ensureFirebaseAuthCtx().then(runSignInWithCtx);
 
     popupPromise
       .then(function (payload) {
@@ -622,10 +718,12 @@
         if (!credential || !credential.accessToken) {
           throw new Error('Token akses Google Drive & Sheets tidak diterima. Pastikan Anda mencentang izin Drive & Sheets saat login.');
         }
-        return verifyWorkspaceTokenScopes(credential.accessToken).then(function () {
+        var uName = (result.user && result.user.displayName) || '';
+        return verifyWorkspaceTokenScopes(credential.accessToken, uName).then(function () {
           if (attemptId !== authAttemptSeq) return;
           activeStubPopup = null;
           cachedAccessToken = credential.accessToken;
+          hasServerSession = true;
           authState.user = result.user;
           authState.needsAuth = false;
           authState.isCheckingAuth = false;
@@ -647,19 +745,20 @@
           activeStubPopup = null;
         }
         cachedAccessToken = null;
+        hasServerSession = false;
         authState.needsAuth = true;
         authState.directAuthUrl = '';
         var code = err && err.code ? String(err.code) : '';
 
         if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-          authState.notice = 'Pop-up login ditutup sebelum selesai. Klik Sign in with Google untuk mencoba lagi.';
+          authState.notice = 'Pop-up login ditutup sebelum selesai. Klik tombol masuk untuk mencoba lagi.';
         } else if (code === 'auth/unauthorized-domain') {
           authState.notice = 'Domain aplikasi (' + window.location.hostname + ') belum terdaftar di Firebase Authorized Domains.';
         } else if (code === 'auth/popup-blocked') {
           authState.showNewTabLink = inIframe;
           authState.notice = inIframe
             ? 'Pop-up login diblokir di dalam preview iframe. Klik "Buka Aplikasi di Tab Baru" di bawah ini, lalu login dari tab tersebut.'
-            : 'Pop-up login diblokir browser. Izinkan pop-up untuk situs ini pada pengaturan browser, lalu klik Sign in with Google lagi.';
+            : 'Pop-up login diblokir browser. Izinkan pop-up untuk situs ini pada pengaturan browser, lalu klik tombol masuk lagi.';
         } else {
           authState.notice = (err && err.message) || 'Login Google gagal. Pastikan akun sudah diizinkan di OAuth Consent Screen.';
         }
@@ -683,11 +782,22 @@
       activeStubPopup = null;
     }
     cachedAccessToken = null;
+    hasServerSession = false;
+    needsConsentPrompt = false;
     authState.user = null;
     authState.needsAuth = true;
     authState.notice = '';
     authState.directAuthUrl = '';
     updateAuthUI();
+    fetch('/api/auth-logout', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest'
+      },
+      body: '{}'
+    }).catch(function () {});
     if (authApiCtx) {
       authApiCtx.auth.signOut().catch(function () {});
     }
@@ -715,7 +825,7 @@
               return runner[prop].apply(runner, args);
             }
 
-            if (!cachedAccessToken) {
+            if (!cachedAccessToken && !hasServerSession) {
               authState.needsAuth = true;
               authState.notice = 'Sesi Google Drive & Sheets berakhir. Silakan Sign in with Google kembali.';
               updateAuthUI();
@@ -731,12 +841,18 @@
                 return;
               }
 
+              var rpcHeaders = {
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest'
+              };
+              if (cachedAccessToken) {
+                rpcHeaders['Authorization'] = 'Bearer ' + cachedAccessToken;
+              }
+
               fetch('/api/rpc/' + encodeURIComponent(fnName), {
                 method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  'Authorization': 'Bearer ' + cachedAccessToken
-                },
+                credentials: 'same-origin',
+                headers: rpcHeaders,
                 body: JSON.stringify({ args: args })
               })
                 .then(function (resp) {
@@ -754,6 +870,7 @@
                   var payload = resObj.payload;
                   if (resObj.status === 401 || (payload && payload.unauthorized)) {
                     cachedAccessToken = null;
+                    hasServerSession = false;
                     authState.needsAuth = true;
                     authState.notice = (payload && payload.error) || 'Token Google kedaluwarsa. Silakan Sign in with Google ulang.';
                     updateAuthUI();
@@ -1680,7 +1797,15 @@
     }
     var googleSignInBtn = document.getElementById('ccGoogleSignInBtn');
     if (googleSignInBtn) {
-      googleSignInBtn.addEventListener('click', signInWithGoogleWorkspace);
+      googleSignInBtn.addEventListener('click', function () {
+        signInWithGoogleWorkspace({ forceAccountPicker: false });
+      });
+    }
+    var switchAccountBtn = document.getElementById('ccGoogleSwitchAccountBtn');
+    if (switchAccountBtn) {
+      switchAccountBtn.addEventListener('click', function () {
+        signInWithGoogleWorkspace({ forceAccountPicker: true, forceConsent: true });
+      });
     }
     var directAuthLink = document.getElementById('ccDirectAuthLink');
     if (directAuthLink) {

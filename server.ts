@@ -1,5 +1,6 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
-import express from 'express';
+import express, { type Request, type Response } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GasSandbox } from './src/gas-vm.js';
@@ -7,7 +8,10 @@ import { GoogleWorkspaceError, verifyGoogleAccessToken } from './src/google-sync
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
+app.set('trust proxy', 1);
 const PORT = Number(process.env.PORT || 3000);
+
+const PREFERRED_DEFAULT_EMAIL = 'qcc@jusantara.com';
 
 const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/drive',
@@ -15,6 +19,111 @@ const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/userinfo.email',
   'https://www.googleapis.com/auth/userinfo.profile'
 ];
+
+const SESSION_COOKIE_NAME = 'cc_ws_session';
+const FALLBACK_SESSION_SECRET = crypto.randomBytes(32);
+
+function getSessionKey(): Buffer {
+  const envSecret = process.env.CC_SESSION_SECRET;
+  if (envSecret && envSecret.trim()) {
+    return crypto.createHash('sha256').update(envSecret).digest();
+  }
+  return FALLBACK_SESSION_SECRET;
+}
+
+export interface SealedWorkspaceSession {
+  accessToken: string;
+  email: string;
+  sub: string;
+  name?: string;
+  exp: number;
+}
+
+export function sealWorkspaceSession(payload: SealedWorkspaceSession): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getSessionKey(), iv);
+  const plaintext = Buffer.from(JSON.stringify(payload), 'utf8');
+  const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('base64url')}.${tag.toString('base64url')}.${encrypted.toString('base64url')}`;
+}
+
+export function unsealWorkspaceSession(cookieHeader?: string): SealedWorkspaceSession | null {
+  if (!cookieHeader) return null;
+  let rawCookie = '';
+  for (const part of String(cookieHeader).split(';')) {
+    const eq = part.indexOf('=');
+    if (eq === -1) continue;
+    const key = part.slice(0, eq).trim();
+    if (key === SESSION_COOKIE_NAME) {
+      rawCookie = part.slice(eq + 1).trim();
+      break;
+    }
+  }
+  if (!rawCookie) return null;
+
+  const segments = rawCookie.split('.');
+  if (segments.length !== 3) return null;
+  try {
+    const iv = Buffer.from(segments[0], 'base64url');
+    const tag = Buffer.from(segments[1], 'base64url');
+    const ciphertext = Buffer.from(segments[2], 'base64url');
+    if (iv.length !== 12 || tag.length !== 16 || !ciphertext.length) return null;
+
+    const decipher = crypto.createDecipheriv('aes-256-gcm', getSessionKey(), iv);
+    decipher.setAuthTag(tag);
+    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+    const parsed = JSON.parse(decrypted) as SealedWorkspaceSession;
+    if (
+      !parsed ||
+      typeof parsed.accessToken !== 'string' ||
+      !parsed.accessToken ||
+      typeof parsed.exp !== 'number' ||
+      parsed.exp <= Date.now() + 5_000
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function setWorkspaceSessionCookie(res: Response, payload: SealedWorkspaceSession, ttlSec: number): void {
+  const sealed = sealWorkspaceSession(payload);
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=${sealed}; Path=/; Max-Age=${Math.max(60, Math.floor(ttlSec))}; HttpOnly; Secure; SameSite=None; Partitioned`
+  );
+}
+
+function clearWorkspaceSessionCookie(res: Response): void {
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure; SameSite=None; Partitioned`
+  );
+}
+
+export function isTrustedCookieMutationRequest(req: Pick<Request, 'headers'>): boolean {
+  const xrw = String(req.headers['x-requested-with'] || '');
+  if (xrw !== 'XMLHttpRequest') return false;
+
+  const originHeader = req.headers.origin;
+  if (originHeader) {
+    const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    if (!rawHost) return false;
+    try {
+      const originHost = new URL(String(originHeader)).host.toLowerCase();
+      if (originHost !== rawHost) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
 
 function loadFirebaseConfig(): Record<string, any> | null {
   const candidates = [
@@ -64,7 +173,8 @@ app.get('/api/auth-config', (_req, res) => {
   res.json({
     ok: true,
     firebaseConfig,
-    scopes: WORKSPACE_SCOPES
+    scopes: WORKSPACE_SCOPES,
+    preferredEmail: PREFERRED_DEFAULT_EMAIL
   });
 });
 
@@ -76,6 +186,31 @@ app.get('/', (req, res) => {
     res.send(html);
   } catch (err: any) {
     res.status(500).send(`<pre>Gagal memuat dashboard: ${err?.message || String(err)}</pre>`);
+  }
+});
+
+app.get('/api/auth-session', (req, res) => {
+  const session = unsealWorkspaceSession(req.headers.cookie);
+  if (!session) {
+    clearWorkspaceSessionCookie(res);
+    res.status(401).json({ ok: false, authenticated: false });
+    return;
+  }
+
+  try {
+    const user = verifyGoogleAccessToken(session.accessToken);
+    res.json({
+      ok: true,
+      authenticated: true,
+      email: user.email,
+      name: user.name || session.name || user.email,
+      sub: user.sub,
+      scopes: user.scopes,
+      expiresAt: session.exp
+    });
+  } catch {
+    clearWorkspaceSessionCookie(res);
+    res.status(401).json({ ok: false, authenticated: false });
   }
 });
 
@@ -95,7 +230,31 @@ app.post('/api/auth-verify', (req, res) => {
 
   try {
     const user = verifyGoogleAccessToken(accessToken);
-    res.json({ ok: true, email: user.email, scopes: user.scopes });
+    const bodyName = typeof req.body?.displayName === 'string' ? req.body.displayName.trim().slice(0, 120) : '';
+    const ttlSec = Math.max(60, Math.min(user.expiresInSec || 3500, 3500));
+    const expiresAt = Date.now() + ttlSec * 1000;
+    const displayName = user.name || bodyName || user.email;
+
+    setWorkspaceSessionCookie(
+      res,
+      {
+        accessToken,
+        email: user.email,
+        sub: user.sub,
+        name: displayName,
+        exp: expiresAt
+      },
+      ttlSec
+    );
+
+    res.json({
+      ok: true,
+      email: user.email,
+      name: displayName,
+      sub: user.sub,
+      scopes: user.scopes,
+      expiresAt
+    });
   } catch (err: any) {
     const status = err instanceof GoogleWorkspaceError ? err.statusCode : 401;
     res.status(status).json({
@@ -106,12 +265,38 @@ app.post('/api/auth-verify', (req, res) => {
   }
 });
 
+app.post('/api/auth-logout', (req, res) => {
+  if (!isTrustedCookieMutationRequest(req)) {
+    res.status(403).json({ ok: false, error: 'Permintaan logout ditolak.' });
+    return;
+  }
+  clearWorkspaceSessionCookie(res);
+  res.json({ ok: true });
+});
+
 app.post('/api/rpc/:fn', (req, res) => {
   const fnName = req.params.fn;
   const args = Array.isArray(req.body?.args) ? req.body.args : [];
   const authHeader = String(req.headers.authorization || '');
   const match = /^Bearer\s+(.+)$/i.exec(authHeader);
-  const accessToken = match ? match[1].trim() : '';
+  let accessToken = match ? match[1].trim() : '';
+  let usedCookieSession = false;
+
+  if (!accessToken) {
+    if (!isTrustedCookieMutationRequest(req)) {
+      res.status(401).json({
+        ok: false,
+        unauthorized: true,
+        error: 'Sesi Google Drive & Sheets berakhir. Silakan Sign in with Google terlebih dahulu.'
+      });
+      return;
+    }
+    const session = unsealWorkspaceSession(req.headers.cookie);
+    if (session?.accessToken) {
+      accessToken = session.accessToken;
+      usedCookieSession = true;
+    }
+  }
 
   if (!accessToken) {
     res.status(401).json({
@@ -131,6 +316,9 @@ app.post('/api/rpc/:fn', (req, res) => {
   } catch (err: any) {
     if (err instanceof GoogleWorkspaceError) {
       if (err.statusCode === 401 || /insufficient.*scope/i.test(err.message)) {
+        if (usedCookieSession) {
+          clearWorkspaceSessionCookie(res);
+        }
         res.status(401).json({
           ok: false,
           unauthorized: true,

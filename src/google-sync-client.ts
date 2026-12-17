@@ -294,9 +294,18 @@ const REQUIRED_WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/spreadsheets'
 ];
 
-const verifiedTokenCache = new Map<string, { sub: string; email: string; name?: string; scopes: string[]; expiresAt: number }>();
+const verifiedTokenCache = new Map<
+  string,
+  { sub: string; email: string; name?: string; scopes: string[]; expiresAt: number; tokenExpiresAtMs: number }
+>();
 
-export function verifyGoogleAccessToken(token: string): { sub: string; email: string; name?: string; scopes: string[] } {
+export function verifyGoogleAccessToken(token: string): {
+  sub: string;
+  email: string;
+  name?: string;
+  scopes: string[];
+  expiresInSec: number;
+} {
   const trimmed = String(token || '').trim();
   if (!trimmed) {
     throw new GoogleWorkspaceError('Token Google OAuth tidak ditemukan. Silakan Sign in with Google.', 401);
@@ -304,16 +313,25 @@ export function verifyGoogleAccessToken(token: string): { sub: string; email: st
 
   const key = crypto.createHash('sha256').update(trimmed).digest('hex');
   const cached = verifiedTokenCache.get(key);
-  if (cached && cached.expiresAt > Date.now()) {
-    return { sub: cached.sub, email: cached.email, name: cached.name, scopes: cached.scopes };
+  if (cached && cached.expiresAt > Date.now() && cached.tokenExpiresAtMs > Date.now() + 5000) {
+    return {
+      sub: cached.sub,
+      email: cached.email,
+      name: cached.name,
+      scopes: cached.scopes,
+      expiresInSec: Math.max(1, Math.floor((cached.tokenExpiresAtMs - Date.now()) / 1000))
+    };
   }
 
-  let tokenInfo: { sub?: string; email?: string; scope?: string };
+  let tokenInfo: { sub?: string; email?: string; scope?: string; expires_in?: string | number; exp?: string | number };
   try {
-    tokenInfo = fetchGoogleJson<{ sub?: string; email?: string; scope?: string }>(
-      trimmed,
-      'https://oauth2.googleapis.com/tokeninfo'
-    );
+    tokenInfo = fetchGoogleJson<{
+      sub?: string;
+      email?: string;
+      scope?: string;
+      expires_in?: string | number;
+      exp?: string | number;
+    }>(trimmed, 'https://oauth2.googleapis.com/tokeninfo');
   } catch (err: any) {
     if (err instanceof GoogleWorkspaceError && (err.statusCode === 400 || err.statusCode === 401)) {
       throw new GoogleWorkspaceError('Sesi Google OAuth kedaluwarsa atau tidak valid. Silakan login ulang.', 401);
@@ -349,13 +367,31 @@ export function verifyGoogleAccessToken(token: string): { sub: string; email: st
     throw new GoogleWorkspaceError('Akun Google tidak terverifikasi. Silakan login ulang.', 401);
   }
 
+  const rawExpiresIn = Number(tokenInfo.expires_in);
+  const rawExp = Number(tokenInfo.exp);
+  const expiresInSec =
+    Number.isFinite(rawExpiresIn) && rawExpiresIn > 0
+      ? Math.floor(rawExpiresIn)
+      : Number.isFinite(rawExp) && rawExp > 0
+      ? Math.max(60, Math.floor(rawExp - Date.now() / 1000))
+      : 3500;
+  const tokenExpiresAtMs = Date.now() + expiresInSec * 1000;
+
   const user = {
     sub: sub || email || 'google-user',
     email: email || 'costcontrol@jusantara.local',
     name,
-    scopes: grantedScopes
+    scopes: grantedScopes,
+    expiresInSec
   };
-  verifiedTokenCache.set(key, { ...user, expiresAt: Date.now() + 60_000 });
+  verifiedTokenCache.set(key, {
+    sub: user.sub,
+    email: user.email,
+    name: user.name,
+    scopes: user.scopes,
+    expiresAt: Math.min(Date.now() + 60_000, tokenExpiresAtMs - 5_000),
+    tokenExpiresAtMs
+  });
   if (verifiedTokenCache.size > 200) {
     const firstKey = verifiedTokenCache.keys().next().value;
     if (firstKey) verifiedTokenCache.delete(firstKey);
