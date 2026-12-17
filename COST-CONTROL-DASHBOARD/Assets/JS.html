@@ -434,22 +434,34 @@
     if (authState.isSigningIn) return;
     authState.isSigningIn = true;
     authState.notice = '';
-    updateAuthUI();
-    ensureFirebaseAuthCtx()
-      .then(function (ctx) {
-        return ctx.authMod.signInWithPopup(ctx.auth, ctx.provider).then(function (result) {
-          var credential = ctx.authMod.GoogleAuthProvider.credentialFromResult(result);
-          if (!credential || !credential.accessToken) {
-            throw new Error('Token akses Google Drive & Sheets tidak diterima. Silakan coba lagi.');
-          }
-          cachedAccessToken = credential.accessToken;
-          authState.user = result.user;
-          authState.needsAuth = false;
-          authState.isCheckingAuth = false;
-          authState.notice = '';
-          updateAuthUI();
-          handleAuthorizedSession();
+
+    var popupPromise = authApiCtx
+      ? authApiCtx.authMod.signInWithPopup(authApiCtx.auth, authApiCtx.provider).then(function (result) {
+          return { ctx: authApiCtx, result: result };
+        })
+      : ensureFirebaseAuthCtx().then(function (ctx) {
+          return ctx.authMod.signInWithPopup(ctx.auth, ctx.provider).then(function (result) {
+            return { ctx: ctx, result: result };
+          });
         });
+
+    updateAuthUI();
+
+    popupPromise
+      .then(function (payload) {
+        var ctx = payload.ctx;
+        var result = payload.result;
+        var credential = ctx.authMod.GoogleAuthProvider.credentialFromResult(result);
+        if (!credential || !credential.accessToken) {
+          throw new Error('Token akses Google Drive & Sheets tidak diterima. Silakan coba lagi.');
+        }
+        cachedAccessToken = credential.accessToken;
+        authState.user = result.user;
+        authState.needsAuth = false;
+        authState.isCheckingAuth = false;
+        authState.notice = '';
+        updateAuthUI();
+        handleAuthorizedSession();
       })
       .catch(function (err) {
         cachedAccessToken = null;
@@ -460,7 +472,11 @@
         } else if (code === 'auth/unauthorized-domain') {
           authState.notice = 'Domain aplikasi (' + window.location.hostname + ') belum terdaftar di Firebase Authorized Domains.';
         } else if (code === 'auth/popup-blocked') {
-          authState.notice = 'Pop-up login diblokir browser. Izinkan pop-up untuk situs ini lalu coba lagi.';
+          var inIframe = false;
+          try { inIframe = window.self !== window.top; } catch (e) { inIframe = true; }
+          authState.notice = inIframe
+            ? 'Pop-up login diblokir oleh browser di dalam preview. Izinkan pop-up pada ikon bilah alamat browser, atau buka aplikasi di tab baru.'
+            : 'Pop-up login diblokir browser. Izinkan pop-up untuk situs ini pada bilah alamat browser lalu coba lagi.';
         } else {
           authState.notice = (err && err.message) || 'Login Google gagal. Pastikan akun sudah diizinkan di OAuth Consent Screen.';
         }
