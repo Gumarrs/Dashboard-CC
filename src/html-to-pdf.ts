@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { MessageChannel, receiveMessageOnPort, Worker } from 'node:worker_threads';
+import vm from 'node:vm';
 import zlib from 'node:zlib';
 import PDFDocument from 'pdfkit';
 
@@ -790,11 +791,10 @@ export function renderHtmlToPdfBufferAsync(html: string): Promise<Buffer> {
 
 const PDF_WORKER_SCRIPT = `
 // tsx/esbuild (keepNames) menyisipkan helper __name() ke dalam fungsi hasil toString();
-// tanpa definisi ini worker gagal dengan "__name is not defined" dan Export PDF selalu error.
+// tanpa definisi ini worker gagal dengan "__name is not defined".
 var __name = function(fn) { return fn; };
-const { parentPort } = require('node:worker_threads');
+const { parentPort, workerData } = require('node:worker_threads');
 const fs = require('node:fs');
-const PDFDocument = require('pdfkit');
 
 const A4_WIDTH_PT = 595.28;
 const A4_HEIGHT_PT = 841.89;
@@ -810,37 +810,53 @@ const DJ_SANS_BOLD = ${JSON.stringify(DJ_SANS_BOLD)};
 
 ${renderPdfBlocksToStream.toString()}
 
-parentPort.on('message', (msg) => {
+// import() dipakai (bukan require) agar pdfkit versi ESM-only tetap bisa dimuat.
+// Kegagalan memuat TIDAK boleh membuat worker mati diam-diam (thread utama sedang menunggu),
+// maka error dibalas lewat handler pesan di bawah.
+const pdfkitReady = import(workerData.pdfkitUrl).then(function(m) { return m.default || m; });
+pdfkitReady.catch(function() {});
+
+parentPort.on('message', function(msg) {
   const { blocks, usingUnicodeFonts, sab, replyPort } = msg;
   const sig = new Int32Array(sab);
-  const finish = (payload) => {
+  let finished = false;
+  let watchdog = null;
+  const finish = function(payload) {
+    if (finished) return;
+    finished = true;
+    if (watchdog) clearTimeout(watchdog);
     try {
       replyPort.postMessage(payload);
     } finally {
-      try { replyPort.close(); } catch {}
+      try { replyPort.close(); } catch (e) {}
       Atomics.store(sig, 0, 1);
       Atomics.notify(sig, 0, 1);
     }
   };
-  try {
+  const msgOf = function(err) { return err && err.message ? err.message : String(err); };
+
+  // Bila dokumen tidak pernah selesai (mis. gambar/font bermasalah), laporkan lebih dulu daripada timeout.
+  watchdog = setTimeout(function() {
+    finish({ ok: false, error: 'pdfkit tidak menyelesaikan dokumen (kemungkinan gambar/font bermasalah).' });
+  }, 20000);
+
+  pdfkitReady.then(function(PDFDocument) {
     const doc = new PDFDocument({
       size: [A4_WIDTH_PT, A4_HEIGHT_PT],
       margins: { top: MARGIN_PT, bottom: MARGIN_PT, left: MARGIN_PT, right: MARGIN_PT },
       autoFirstPage: true
     });
     const chunks = [];
-    doc.on('data', (c) => chunks.push(c));
-    doc.on('end', () => {
+    doc.on('data', function(c) { chunks.push(c); });
+    doc.on('end', function() {
       finish({ ok: true, base64: Buffer.concat(chunks).toString('base64') });
     });
-    doc.on('error', (err) => {
-      finish({ ok: false, error: err && err.message ? err.message : String(err) });
-    });
+    doc.on('error', function(err) { finish({ ok: false, error: msgOf(err) }); });
     renderPdfBlocksToStream(doc, blocks, usingUnicodeFonts);
     doc.end();
-  } catch (err) {
-    finish({ ok: false, error: err && err.message ? err.message : String(err) });
-  }
+  }).catch(function(err) {
+    finish({ ok: false, error: 'Worker PDF gagal: ' + msgOf(err) });
+  });
 });
 `;
 
@@ -848,7 +864,15 @@ let pdfWorker: Worker | null = null;
 
 function getPdfWorker(): Worker {
   if (pdfWorker) return pdfWorker;
-  const w = new Worker(PDF_WORKER_SCRIPT, { eval: true, execArgv: [] });
+  // Cek sintaks lebih dulu: kesalahan di skrip worker akan membuatnya mati diam-diam.
+  new vm.Script(PDF_WORKER_SCRIPT, { filename: 'pdf-worker.js' });
+  let pdfkitUrl: string;
+  try {
+    pdfkitUrl = import.meta.resolve('pdfkit');
+  } catch (err: any) {
+    throw new Error('Paket pdfkit tidak ditemukan (jalankan npm install): ' + (err?.message || err));
+  }
+  const w = new Worker(PDF_WORKER_SCRIPT, { eval: true, execArgv: [], workerData: { pdfkitUrl } });
   w.unref();
   w.on('error', () => {
     if (pdfWorker === w) pdfWorker = null;
@@ -872,6 +896,8 @@ export function renderHtmlToPdfBuffer(html: string): Buffer {
     worker.postMessage({ blocks, usingUnicodeFonts, sab, replyPort: port2 }, [port2]);
     const waitStatus = Atomics.wait(sig, 0, 0, 30000);
     if (waitStatus === 'timed-out') {
+      pdfWorker = null;
+      worker.terminate().catch(() => {});
       throw new Error('PDF rendering timeout (30s).');
     }
     const received = receiveMessageOnPort(port1);
