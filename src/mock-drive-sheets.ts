@@ -90,9 +90,9 @@ const MIME_FOLDER = 'application/vnd.google-apps.folder';
 const MIME_SHEET = 'application/vnd.google-apps.spreadsheet';
 const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-// Minimal valid 1x1 orange-accent PNG (base64 decoded) for mock Drive images & SR logo
+// PNG valid (180x60, RGB) untuk gambar mock Drive & logo SR. Jangan diganti PNG rusak: pdfkit akan menggantung saat Export PDF.
 const TINY_PNG_BYTES = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAADklEQVQI12P4z8Dw/z8AAwMB/5+m98UAAAAASUVORK5CYII=',
+  'iVBORw0KGgoAAAANSUhEUgAAALQAAAA8CAIAAABATAfQAAACzUlEQVR42u3cxVbUcRiHca5kmJ6B6Rlm5hw7sLATOxC7uwubEBBEukuJkQ6xRQxUxBZRRMUOFHGpv/8NsHDhgvO857mD97P+esn6hEr1DZP1E4XL+kfIBkR4DzwmNSjSe3CU9xBRtPfQaLn/cbl/jHxYjHx4rHzECamRcYpRcYqAk4qAeMXoeMWYBKmxicpxScrxomTlhGTlxBTlpFSRanKaakq61NQM1bQMVWCmKjBLPT1LPSNbPVOUo56Vq54tytPMydPMzdfMOyU1/7RmQYEmqEAbVKhdWKgNLtIGF2sXFWsXe7RLPLolZ3RLS3TLSnTLS6VWlOlWlutFqyr0qyv1a0RV+rVV+nXVPutrpDbU+mwUnfXZVOezuc53yzmpred9t13w3S66aNhxybBTdNmw67Jh9xXDnqsi49564756Y8g1Y0iDcX+D8cB1kengDdOhm6bDolumI42mo42m0NtmUdgdc/hdqYgm87Emc+Q9S2SzJarZEn3fclz0wBLz0BL70Br7yHrisTXusfXkE6n4p9aEZ7ZEUYstqcWW/NyW3GpLabWlvrCniV7a09vsGW32zFf2zHZ7Vrsj+7VUzhtH7ltHnqjDkd/hd+qd3+n3UgUf/ApFH/2KPjmLPzk9n52eL84zX5wlX52lom+usu+uclGnq6LTVfnDVfVT5K7uctd0uWt/uWu73We73XW/vcABDnCAAxzgAAc4wAEOcIADHOAABzjA8X9x/OnxwAEOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4ejeOnp8NDnCAAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMc4AAHOMDRu3H0/DxwgAMc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAcTDMxbgwMc4AAHOMABDnCAAxzgAAc4wAEOcIDjX3H8BcbiUvQgo+RIAAAAAElFTkSuQmCC',
   'base64'
 );
 

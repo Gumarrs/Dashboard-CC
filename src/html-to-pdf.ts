@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { MessageChannel, receiveMessageOnPort, Worker } from 'node:worker_threads';
+import zlib from 'node:zlib';
 import PDFDocument from 'pdfkit';
 
 const A4_WIDTH_PT = 595.28;
@@ -65,6 +66,31 @@ export type PdfBlock =
       marginTopPt: number;
       marginBottomPt: number;
     };
+
+// pdfkit mendekode PNG secara asinkron; PNG rusak membuat dokumen tidak pernah selesai (timeout).
+// Maka gambar divalidasi lebih dulu dan dilewati bila tidak bisa didekode.
+function isDecodableImage(b64: string): boolean {
+  try {
+    const buf = Buffer.from(b64, 'base64');
+    if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8) return true; // JPEG
+    if (buf.length < 33 || buf.readUInt32BE(0) !== 0x89504e47) return false;
+    const idat: Buffer[] = [];
+    let i = 8;
+    while (i + 12 <= buf.length) {
+      const len = buf.readUInt32BE(i);
+      const type = buf.toString('ascii', i + 4, i + 8);
+      if (i + 12 + len > buf.length) return false;
+      if (type === 'IDAT') idat.push(buf.subarray(i + 8, i + 8 + len));
+      if (type === 'IEND') break;
+      i += 12 + len;
+    }
+    if (!idat.length) return false;
+    zlib.inflateSync(Buffer.concat(idat));
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function decodeHtmlEntities(input: string): string {
   return String(input || '')
@@ -327,7 +353,7 @@ export function parseExportHtmlToBlocks(html: string, usingUnicodeFonts = hasUni
     const imgM = /<img\b[^>]*src\s*=\s*["'](data:image\/(?:png|jpeg|jpg);base64,([^"']+))["'][^>]*>/i.exec(
       blk.innerHtml
     );
-    if (imgM) {
+    if (imgM && isDecodableImage(imgM[2])) {
       let widthPt = 67.5;
       const wM = /\bwidth\s*=\s*["']?(\d+)/i.exec(imgM[0]);
       if (wM) widthPt = parseFloat(wM[1]) * 0.75;
@@ -844,9 +870,9 @@ export function renderHtmlToPdfBuffer(html: string): Buffer {
 
   try {
     worker.postMessage({ blocks, usingUnicodeFonts, sab, replyPort: port2 }, [port2]);
-    const waitStatus = Atomics.wait(sig, 0, 0, 60000);
+    const waitStatus = Atomics.wait(sig, 0, 0, 30000);
     if (waitStatus === 'timed-out') {
-      throw new Error('PDF rendering timeout (60s).');
+      throw new Error('PDF rendering timeout (30s).');
     }
     const received = receiveMessageOnPort(port1);
     const res = received?.message;
