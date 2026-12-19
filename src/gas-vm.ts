@@ -1014,6 +1014,7 @@ export class GasSandbox {
       UrlFetchApp,
       Logger,
       MimeType: MIME_MAP,
+      Date,
       console
     };
   }

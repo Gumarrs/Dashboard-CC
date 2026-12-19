@@ -1,0 +1,622 @@
+<script>
+  var state = { tree: [], stores: [], tabs: [], report: '' };
+
+  function $(id){ return document.getElementById(id); }
+  function esc(s){
+    return (s === null || s === undefined ? '' : String(s))
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+  // Panggil fungsi server sebagai Promise
+  function gs(fn){
+    var args = Array.prototype.slice.call(arguments, 1);
+    return new Promise(function(resolve, reject){
+      var r = google.script.run.withSuccessHandler(resolve).withFailureHandler(function(e){
+        reject(new Error(e && e.message ? e.message : e));
+      });
+      r[fn].apply(r, args);
+    });
+  }
+  function setStatus(id, html, type){
+    $(id).innerHTML = html ? '<div class="status ' + (type || '') + '">' + html + '</div>' : '';
+  }
+  function loading(id, text){ setStatus(id, '<div class="spinner"></div><span>' + esc(text) + '</span>'); }
+  function toast(msg){
+    var t = $('toast'); t.textContent = msg; t.classList.add('show');
+    setTimeout(function(){ t.classList.remove('show'); }, 2200);
+  }
+
+  /* ---------- Navigasi ---------- */
+  function switchPage(page){
+    document.querySelectorAll('.page').forEach(function(p){ p.classList.remove('active'); });
+    $(page).classList.add('active');
+    $('btnAnomaly').classList.toggle('active', page === 'anomalyPage');
+    $('btnCritical').classList.toggle('active', page === 'criticalPage');
+  }
+
+  /* ---------- Tahun > Bulan > Store dari Drive ---------- */
+  function currentYearObj(){
+    var y = parseInt($('yearSelect').value, 10);
+    return state.tree.filter(function(t){ return t.year === y; })[0] || null;
+  }
+  function periodText(){
+    var m = $('monthSelect');
+    var label = m.options[m.selectedIndex] ? m.options[m.selectedIndex].text : '';
+    return label + ' ' + $('yearSelect').value;
+  }
+
+  function initDrive(force){
+    $('yearSelect').disabled = true; $('monthSelect').disabled = true;
+    $('yearSelect').innerHTML = '<option>Memuat…</option>';
+    $('monthSelect').innerHTML = '';
+    $('metaChip').textContent = '';
+    return gs('getDriveTree', !!force).then(function(tree){
+      state.tree = tree;
+      var ys = $('yearSelect');
+      if (!tree.length){
+        ys.innerHTML = '<option value="">Folder tahun tidak ditemukan</option>';
+        ys.disabled = false;
+        setStatus('status', 'Tidak ada folder tahun di folder Drive utama. Cek <b>ROOT_FOLDER_ID</b> di Config.gs dan izin akses.', 'error');
+        return;
+      }
+      ys.innerHTML = tree.map(function(t){ return '<option value="' + t.year + '">' + t.year + '</option>'; }).join('');
+      var now = new Date();
+      var hasNow = tree.some(function(t){ return t.year === now.getFullYear(); });
+      ys.value = String(hasNow ? now.getFullYear() : tree[0].year);
+      ys.disabled = false;
+      fillMonths();
+      return loadStores();
+    }).catch(function(e){
+      $('yearSelect').innerHTML = '<option value="">Gagal memuat</option>';
+      $('yearSelect').disabled = false;
+      setStatus('status', 'Gagal membaca folder Drive: ' + esc(e.message), 'error');
+    });
+  }
+
+  function fillMonths(){
+    var yo = currentYearObj();
+    var ms = $('monthSelect');
+    if (!yo || !yo.months.length){
+      ms.innerHTML = '<option value="">Tidak ada folder bulan</option>';
+      ms.disabled = false;
+      return;
+    }
+    ms.innerHTML = yo.months.map(function(m){
+      return '<option value="' + esc(m.id) + '">' + esc(m.label) + '</option>';
+    }).join('');
+    var now = new Date();
+    var pick = yo.months[yo.months.length - 1];
+    if (yo.year === now.getFullYear()){
+      var cur = yo.months.filter(function(m){ return m.num === now.getMonth() + 1; })[0];
+      if (cur) pick = cur;
+    }
+    ms.value = pick.id;
+    ms.disabled = false;
+  }
+
+  function reloadDrive(){ initDrive(true); }
+  function onYearChange(){ fillMonths(); loadStores(); }
+  function onMonthChange(){ loadStores(); }
+
+  function loadStores(){
+    var folderId = $('monthSelect').value;
+    var sel = $('storeSelect');
+    $('storeHint').innerHTML = '';
+    $('metaChip').textContent = '';
+    state.stores = [];
+    if (!folderId){
+      sel.innerHTML = '<option value="">— Tidak ada bulan —</option>';
+      return Promise.resolve();
+    }
+    sel.disabled = true;
+    sel.innerHTML = '<option value="">Memuat store…</option>';
+
+    return gs('getStores', folderId).then(function(r){
+      state.stores = r.stores;
+      var opts = '';
+      if (!r.stores.length){
+        opts = '<option value="">Tidak ada file DATA ANALYSIS</option>';
+        var info = 'Folder <b>' + esc(periodText()) + '</b> berisi ' + r.total + ' file, tapi tidak ada yang bernama <b>DATA ANALYSIS - NAMA STORE</b>.';
+        if (r.sample.length) info += '<br><span class="small">Contoh isi folder: ' + r.sample.map(esc).join(' · ') + '</span>';
+        $('storeHint').innerHTML = '<div class="status warn"><span>⚠️</span><div>' + info + '</div></div>';
+      } else {
+        opts = '<option value="">— Pilih Store (' + r.stores.length + ') —</option>';
+        r.stores.forEach(function(s){
+          opts += '<option value="' + esc(s.id) + '"' + (s.ok ? '' : ' disabled') + '>' +
+            esc(s.name) + (s.ok ? '' : ' — ' + esc(s.note)) + '</option>';
+        });
+        $('metaChip').textContent = r.stores.length + ' store · ' + periodText();
+      }
+      opts += '<option value="custom">Input link manual…</option>';
+      sel.innerHTML = opts;
+      sel.disabled = false;
+      toggleManualInput();
+    }).catch(function(e){
+      sel.innerHTML = '<option value="">Gagal memuat</option>';
+      sel.disabled = false;
+      setStatus('status', 'Gagal memuat daftar store: ' + esc(e.message), 'error');
+    });
+  }
+
+  function toggleManualInput(){
+    $('manualWrap').style.display = $('storeSelect').value === 'custom' ? '' : 'none';
+  }
+
+  /* ---------- Anomaly Checker ---------- */
+  function runCheck(){
+    var v = $('storeSelect').value;
+    if (v === 'custom') v = $('sheetUrl').value.trim();
+    if (!v){ setStatus('status', 'Pilih store terlebih dahulu.', 'error'); return; }
+
+    $('resultWrap').style.display = 'none';
+    $('btnCheck').disabled = true;
+    loading('status', 'Menganalisa data, mohon tunggu…');
+
+    gs('checkSheetAnomaly', v).then(function(res){
+      $('btnCheck').disabled = false;
+      if (!res.success){ setStatus('status', 'Error: ' + esc(res.error), 'error'); return; }
+      setStatus('status', '');
+      renderResults(res);
+    }).catch(function(e){
+      $('btnCheck').disabled = false;
+      setStatus('status', 'Error: ' + esc(e.message), 'error');
+    });
+  }
+
+  var KEYS = {
+    sel: ['selisih', 'selisihKonversi', 'konversi', 'detail', 'diff', 'sysAct'],
+    why: ['analisa', 'rootCause', 'cause', 'penyebab', 'analysis', 'issue']
+  };
+  function pickKey(o, keys){
+    for (var i = 0; i < keys.length; i++) if (o[keys[i]] !== undefined) return keys[i];
+    return null;
+  }
+  // Ambil 2 kolom terakhir (selisih & penyebab) dengan fallback ke field sisa
+  function twoCols(o, k3, k4){
+    var used = { date:1, item:1, name:1 };
+    var a = pickKey(o, k3), b = pickKey(o, k4);
+    if (b === a) b = null;
+    if (a) used[a] = 1; if (b) used[b] = 1;
+    var rest = Object.keys(o).filter(function(k){ return !used[k]; });
+    if (!a && rest.length) a = rest.shift();
+    if (!b && rest.length) b = rest.shift();
+    return [a ? o[a] : '', b ? o[b] : ''];
+  }
+
+  // Label jenis masalah otomatis dari teks temuan
+  var TYPES = [
+    [/double/i, 'Double Input', 'rose'],
+    [/surat jalan/i, 'Surat Jalan', 'sky'],
+    [/belum clear|status/i, 'Status', 'violet'],
+    [/uom/i, 'UOM', 'amber'],
+    [/minus/i, 'Minus', 'rose'],
+    [/qty/i, 'QTY', 'amber'],
+    [/naik|drop|turun|stok/i, 'Stok', 'indigo']
+  ];
+  function typeChip(html){
+    var t = String(html || '').replace(/<[^>]*>/g, ' ');
+    for (var i = 0; i < TYPES.length; i++){
+      if (TYPES[i][0].test(t)) return '<span class="chip-t ' + TYPES[i][2] + '">' + TYPES[i][1] + '</span>';
+    }
+    return '';
+  }
+  function issueCell(html, withChip){
+    return '<td class="issue">' + (withChip === false ? '' : typeChip(html)) + (html || '') + '</td>';
+  }
+  function dateCell(d){ return '<td class="date"><span class="pill">Tgl ' + esc(d) + '</span></td>'; }
+
+  // Kelompokkan temuan Daily SO per item (tanggal digabung)
+  function groupSO(rows){
+    var order = [], map = {};
+    rows.forEach(function(a){
+      var k = String(a.item);
+      if (!map[k]){ map[k] = { item: a.item, dates: [], lines: [] }; order.push(k); }
+      var g = map[k];
+      if (g.dates.indexOf(a.date) === -1) g.dates.push(a.date);
+      g.lines.push({ date: a.date, area: a.area, issue: a.issue });
+    });
+    return order.map(function(k){
+      var g = map[k];
+      g.dates.sort(function(x, y){ return x - y; });
+      g.lines.sort(function(x, y){ return x.date - y.date; });
+      return g;
+    });
+  }
+  function newArrivalNote(list){
+    if (!list || !list.length) return '';
+    return '<div class="note"><b>Barang baru datang (utuh)</b> — dicatat, bukan temuan: ' +
+      list.map(function(n){ return esc(n.item) + ' (Tgl ' + n.dates.join(', ') + ')'; }).join('; ') + '</div>';
+  }
+
+  function renderResults(res){
+    $('storeTitle').textContent = res.storeName || '';
+    $('resultPeriod').textContent = '📍 ' + periodText();
+
+    var tabs = [
+      { label:'Daily SO', ic:'📦', c:'#2563eb', bg:'#eff6ff', rows: res.anomaliesSO || [], view: groupSO(res.anomaliesSO || []),
+        head:['Nama Item','Tanggal','Ketidaksesuaian'],
+        row:function(g){ return ['<td class="item">' + esc(g.item) + '</td>',
+          '<td class="dates">' + g.dates.map(function(d){ return '<span class="pill">' + esc(d) + '</span>'; }).join('') + '</td>',
+          '<td class="issue">' + g.lines.map(function(l){
+            return '<div class="iline"><b>Tgl ' + esc(l.date) + '</b><span class="tag">' + esc(l.area) + '</span>' + typeChip(l.issue) + esc(l.issue) + '</div>';
+          }).join('') + '</td>']; } },
+      { label:'Variance Usage', ic:'📊', c:'#d97706', bg:'#fffbeb', rows: res.anomaliesVar || [], summary: res.varianceSummaryRp,
+        head:['Tanggal','Nama Item','Selisih & Konversi','Analisa Penyebab'],
+        row:function(a){ var c = twoCols(a, KEYS.sel, KEYS.why);
+          return [dateCell(a.date), '<td class="item">' + esc(a.item || a.name) + '</td>',
+            '<td>' + (c[0] || '') + '</td>', issueCell(c[1])]; } },
+      { label:'Penyusutan', ic:'📉', c:'#dc2626', bg:'#fef2f2', rows: res.anomaliesPen || [], note: newArrivalNote(res.newArrivalsPen),
+        head:['Tanggal','Nama Item','System vs Actual','Ketidaksesuaian'],
+        row:function(a){ var c = twoCols(a, KEYS.sel, ['issue']);
+          return [dateCell(a.date), '<td class="item">' + esc(a.item || a.name) + '</td>',
+            '<td>' + (c[0] || '') + '</td>', issueCell(c[1])]; } },
+      { label:'In, TITO', ic:'🚚', c:'#0891b2', bg:'#ecfeff', rows: res.anomaliesInTito || [],
+        head:['Tanggal','Nama Item','Kategori','Ketidaksesuaian'],
+        row:function(a){ return [dateCell(a.date), '<td class="item">' + esc(a.item) + '</td>',
+          '<td><span class="tag">' + esc(a.kategori) + '</span></td>', issueCell(a.issue)]; } },
+      { label:'Cost Drivers', ic:'💰', c:'#059669', bg:'#ecfdf5', rows: res.anomaliesCD || [],
+        head:['Nama Item','Ketidaksesuaian (Analisa Minus)'],
+        row:function(a){ return ['<td class="item">' + esc(a.item) + '</td>', issueCell(a.issue, false)]; } },
+      { label:'Process Mgmt', ic:'🧪', c:'#7c3aed', bg:'#f5f3ff', rows: res.anomaliesPM || [],
+        head:['Kategori Proses','Bahan Baku','Ketidaksesuaian'],
+        row:function(a){ return ['<td class="item">' + esc(a.process) + '</td>', '<td>' + esc(a.item) + '</td>',
+          issueCell(a.issue)]; } }
+    ];
+    state.tabs = tabs;
+    tabs.forEach(function(t){
+      var c = TAB_CFG[t.label];
+      t.cfg = c;
+      t.f = { sort: c.sorts[0][0], dir: 'all', from: '', to: '', rp: '', hide: false };
+    });
+
+    var total = tabs.reduce(function(s, t){ return s + t.rows.length; }, 0);
+    $('totalFindings').innerHTML = total
+      ? '<b style="color:#dc2626">' + total + ' temuan</b> perlu dicek di ' + tabs.filter(function(t){ return t.rows.length; }).length + ' kategori'
+      : '<b style="color:#059669">Semua bersih</b> — tidak ada temuan.';
+
+    // Tab kategori (kartu)
+    var firstWith = 0;
+    for (var f = 0; f < tabs.length; f++){ if (tabs[f].rows.length){ firstWith = f; break; } }
+    $('cats').innerHTML = tabs.map(function(t, i){
+      return '<button class="cat' + (i === firstWith ? ' active' : '') + '" style="--c:' + t.c + ';--cbg:' + t.bg + '" onclick="openTab(' + i + ')">' +
+        '<div class="top"><div class="ic">' + t.ic + '</div>' +
+        '<div class="n' + (t.rows.length ? '' : ' zero') + '">' + (t.rows.length ? t.rows.length : '✓') + '</div></div>' +
+        '<div class="lb">' + esc(t.label) + '</div></button>';
+    }).join('');
+
+    $('tabPanels').innerHTML = tabs.map(function(t, i){
+      var html = '<div class="panel' + (i === firstWith ? ' active' : '') + '" style="--c:' + t.c + ';--cbg:' + t.bg + '">';
+      if (t.summary){
+        html += '<div class="stats">' +
+          stat('Overuse', t.summary.overuseRp, 'bad', '#dc2626') +
+          stat('Underuse', t.summary.underuseRp, '', '#d97706') +
+          stat('Total Selisih', t.summary.totalRp, '', '#2563eb') + '</div>';
+      }
+      if (t.note) html += t.note;
+      if (!t.rows.length){
+        html += '<div class="empty">✓ Tidak ada anomali<small>' + esc(t.label) + ' sudah sesuai aturan.</small></div>';
+      } else {
+        html += '<div class="table-wrap"><table><thead><tr>' +
+          t.head.map(function(h){ return '<th>' + esc(h) + '</th>'; }).join('') +
+          '<th class="c">Cek</th></tr></thead><tbody>' +
+          (t.view || t.rows).map(function(a){
+            return '<tr' + rowAttr(t.cfg.meta(a)) + '>' + t.row(a).join('') + '<td class="c"><input type="checkbox" onchange="this.closest(\'tr\').classList.toggle(\'done\', this.checked); filterTable()"></td></tr>';
+          }).join('') + '</tbody></table></div>' +
+          '<div class="nomatch" style="display:none">Tidak ada temuan yang cocok dengan filter.</div>';
+      }
+      return html + '</div>';
+    }).join('');
+
+    $('searchInput').value = '';
+    $('resultWrap').style.display = '';
+    state.active = firstWith;
+    tabs.forEach(function(t, i){ applySort(i); });
+    renderToolbar(firstWith);
+    filterTable();
+  }
+
+  function stat(label, value, cls, color){
+    return '<div class="card stat" style="--sc:' + (color || '#2563eb') + '"><div class="muted small">' + esc(label) +
+      '</div><div class="v ' + cls + '">' + esc(value) + '</div></div>';
+  }
+
+  /* ---------- Filter, urutan & pencarian hasil ---------- */
+  // d = tanggal, rp = nilai Rp, o = 1 lebih pakai / 0 kurang pakai, n = nama, c = jumlah temuan
+  var SORT_D = ['d', 'Tanggal'], SORT_N = ['n', 'Nama item'];
+  var TAB_CFG = {
+    'Daily SO':       { sorts: [SORT_D, ['c', 'Temuan terbanyak'], SORT_N],
+                        meta: function(g){ return { d: g.dates, n: g.item, c: g.lines.length }; } },
+    'Variance Usage': { date: true, dir: true, rp: true, sorts: [['rp', 'Rp terbesar'], SORT_D, SORT_N],
+                        meta: function(a){ return { d: [a.date], n: a.item, rp: a.lossRp || 0, o: a.isOveruse ? 1 : 0 }; } },
+    'Penyusutan':     { date: true, sorts: [SORT_D, SORT_N],
+                        meta: function(a){ return { d: [a.date], n: a.item }; } },
+    'In, TITO':       { date: true, sorts: [SORT_D, SORT_N],
+                        meta: function(a){ return { d: [a.date], n: a.item }; } },
+    'Cost Drivers':   { sorts: [SORT_N], meta: function(a){ return { n: a.item }; } },
+    'Process Mgmt':   { sorts: [SORT_N], meta: function(a){ return { n: a.process }; } }
+  };
+  function rowAttr(m){
+    var o = '';
+    if (m.d) o += ' data-d="' + m.d.join(',') + '"';
+    if (m.rp !== undefined) o += ' data-rp="' + m.rp + '"';
+    if (m.o !== undefined) o += ' data-o="' + m.o + '"';
+    if (m.c !== undefined) o += ' data-c="' + m.c + '"';
+    return o + ' data-n="' + esc(String(m.n || '').toLowerCase()) + '"';
+  }
+
+  function openTab(i){
+    state.active = i;
+    document.querySelectorAll('.cat').forEach(function(b, k){ b.classList.toggle('active', k === i); });
+    document.querySelectorAll('#tabPanels .panel').forEach(function(p, k){ p.classList.toggle('active', k === i); });
+    renderToolbar(i);
+    filterTable();
+  }
+
+  function renderToolbar(i){
+    var t = state.tabs[i], c = t.cfg, f = t.f;
+    if (!t.rows.length){ $('toolbar').innerHTML = ''; return; }
+    var h = '<div class="toolbar">';
+    h += '<label class="tf">Urutkan<select onchange="setF(\'sort\', this.value)">' +
+      c.sorts.map(function(s){ return '<option value="' + s[0] + '"' + (f.sort === s[0] ? ' selected' : '') + '>' + s[1] + '</option>'; }).join('') + '</select></label>';
+    if (c.dir){
+      h += '<label class="tf">Arah<select onchange="setF(\'dir\', this.value)">' +
+        [['all', 'Semua'], ['over', 'Lebih pakai'], ['under', 'Kurang pakai']].map(function(o){
+          return '<option value="' + o[0] + '"' + (f.dir === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>';
+    }
+    if (c.date){
+      h += '<div class="tf">Tanggal<span class="rng"><input type="number" min="1" max="31" placeholder="dari" value="' + esc(f.from) + '" oninput="setF(\'from\', this.value)">' +
+        '<span>–</span><input type="number" min="1" max="31" placeholder="s/d" value="' + esc(f.to) + '" oninput="setF(\'to\', this.value)"></span></div>';
+    }
+    if (c.rp){
+      h += '<label class="tf">Rp minimum<input type="number" min="0" step="10000" placeholder="0" value="' + esc(f.rp) + '" oninput="setF(\'rp\', this.value)"></label>';
+    }
+    h += '<label class="check small"><input type="checkbox"' + (f.hide ? ' checked' : '') + ' onchange="setF(\'hide\', this.checked)"> Sembunyikan yang sudah dicek</label>';
+    h += '<span class="tf-sp"></span><span class="muted small" id="fCount"></span>' +
+      '<button class="btn ghost sm" onclick="resetF()">Reset</button></div>';
+    $('toolbar').innerHTML = h;
+  }
+
+  function setF(key, val){
+    var t = state.tabs[state.active];
+    t.f[key] = val;
+    if (key === 'sort') applySort(state.active);
+    filterTable();
+  }
+  function resetF(){
+    var t = state.tabs[state.active];
+    t.f = { sort: t.cfg.sorts[0][0], dir: 'all', from: '', to: '', rp: '', hide: false };
+    applySort(state.active);
+    renderToolbar(state.active);
+    filterTable();
+  }
+
+  function applySort(i){
+    var t = state.tabs[i];
+    var panel = document.querySelectorAll('#tabPanels .panel')[i];
+    var body = panel ? panel.querySelector('tbody') : null;
+    if (!body) return;
+    var key = t.f.sort;
+    var rows = Array.prototype.slice.call(body.children);
+    function minD(tr){ var d = (tr.getAttribute('data-d') || '99').split(',').map(Number); return Math.min.apply(null, d); }
+    function nm(tr){ return tr.getAttribute('data-n') || ''; }
+    rows.sort(function(x, y){
+      var r = 0;
+      if (key === 'rp') r = (parseFloat(y.getAttribute('data-rp')) || 0) - (parseFloat(x.getAttribute('data-rp')) || 0);
+      else if (key === 'c') r = (parseInt(y.getAttribute('data-c'), 10) || 0) - (parseInt(x.getAttribute('data-c'), 10) || 0);
+      else if (key === 'd') r = minD(x) - minD(y);
+      return r || nm(x).localeCompare(nm(y)) || minD(x) - minD(y);
+    });
+    rows.forEach(function(tr){ body.appendChild(tr); });
+  }
+
+  function filterTable(){
+    var q = $('searchInput').value.toLowerCase();
+    var panel = document.querySelector('#tabPanels .panel.active');
+    var t = state.tabs[state.active];
+    if (!panel || !t) return;
+    var f = t.f;
+    var from = parseInt(f.from, 10), to = parseInt(f.to, 10);
+    var minRp = parseFloat(f.rp) || 0;
+    var hasFrom = !isNaN(from), hasTo = !isNaN(to);
+    var shown = 0, all = 0;
+
+    panel.querySelectorAll('tbody tr').forEach(function(tr){
+      all++;
+      var ok = tr.textContent.toLowerCase().indexOf(q) > -1;
+      if (ok && t.cfg.dir && f.dir !== 'all') ok = tr.getAttribute('data-o') === (f.dir === 'over' ? '1' : '0');
+      if (ok && t.cfg.rp && minRp > 0) ok = (parseFloat(tr.getAttribute('data-rp')) || 0) >= minRp;
+      if (ok && t.cfg.date && (hasFrom || hasTo)){
+        ok = (tr.getAttribute('data-d') || '').split(',').some(function(x){
+          var d = parseInt(x, 10);
+          return (!hasFrom || d >= from) && (!hasTo || d <= to);
+        });
+      }
+      if (ok && f.hide && tr.classList.contains('done')) ok = false;
+      tr.style.display = ok ? '' : 'none';
+      if (ok) shown++;
+    });
+
+    var cnt = $('fCount');
+    if (cnt) cnt.textContent = 'Menampilkan ' + shown + ' dari ' + all;
+    var nm = panel.querySelector('.nomatch');
+    if (nm) nm.style.display = (all && !shown) ? '' : 'none';
+    var tw = panel.querySelector('.table-wrap');
+    if (tw) tw.style.display = (all && !shown) ? 'none' : '';
+  }
+
+  /* ---------- Critical Finding ---------- */
+  function runCriticalCheck(){
+    var date = parseInt($('targetDate').value, 10);
+    var folderId = $('monthSelect').value;
+    if (!date || date < 1 || date > 31){ setStatus('criticalStatus', 'Masukkan tanggal 1–31.', 'error'); return; }
+    if (!folderId){ setStatus('criticalStatus', 'Pilih tahun & bulan terlebih dahulu.', 'error'); return; }
+
+    $('btnRunCritical').disabled = true;
+    $('criticalResults').innerHTML = '';
+    loading('criticalStatus', 'Mengambil daftar store dari Drive…');
+
+    gs('getStores', folderId).then(function(r){
+      var stores = r.stores;
+      if (!stores.length) throw new Error('Tidak ada file DATA ANALYSIS di folder ' + periodText() + '.');
+      var results = [], done = 0, idx = 0, total = stores.length, CONC = 3;
+
+      function progress(){
+        $('criticalStatus').innerHTML = '<div class="status" style="flex-direction:column;align-items:stretch">' +
+          '<div style="display:flex;gap:12px;align-items:center"><div class="spinner"></div><span>Mengecek <b>' + done + ' / ' + total + '</b> store…</span></div>' +
+          '<div class="progress"><div style="width:' + Math.round(done / total * 100) + '%"></div></div></div>';
+      }
+      progress();
+
+      return new Promise(function(resolve){
+        function next(){
+          if (idx >= total){ if (done === total) resolve(results); return; }
+          var s = stores[idx++];
+          if (!s.ok){
+            results.push({ store: s.name, res: { success: false, error: 'File ' + s.note } });
+            done++; progress(); next(); return;
+          }
+          gs('checkCriticalStore', s.id, date).then(function(x){
+            results.push({ store: s.name, res: x });
+          }).catch(function(e){
+            results.push({ store: s.name, res: { success: false, error: e.message } });
+          }).then(function(){ done++; progress(); next(); });
+        }
+        for (var i = 0; i < Math.min(CONC, total); i++) next();
+      });
+    }).then(function(results){
+      $('btnRunCritical').disabled = false;
+      setStatus('criticalStatus', '');
+      renderCritical(results, date);
+    }).catch(function(e){
+      $('btnRunCritical').disabled = false;
+      setStatus('criticalStatus', 'Error: ' + esc(e.message), 'error');
+    });
+  }
+
+  var SHEET_ICON = { 'Daily SO':'📦', 'Kitchen Supplies - SO':'🍳', 'In, TITO':'🚚', 'Process - Management':'🧪' };
+  function sheetIcon(m){
+    for (var k in SHEET_ICON) if (m.indexOf(k) === 0) return SHEET_ICON[k];
+    if (m.indexOf('Waste') === 0) return '🗑️';
+    return '⚠️';
+  }
+
+function renderCritical(results, date){
+    var bad = [], ok = [], err = [];
+    results.forEach(function(r){
+      if (!r.res.success) err.push(r);
+      else if (r.res.missing.length) bad.push(r);
+      else ok.push(r);
+    });
+    var byName = function(a, b){ return a.store.localeCompare(b.store); };
+    bad.sort(byName); ok.sort(byName); err.sort(byName);
+
+    // Teks laporan siap salin
+    var lines = ['*Critical Finding — Tgl ' + date + ' ' + periodText() + '*', ''];
+    bad.forEach(function(r){ lines.push('❌ ' + r.store + ': ' + r.res.missing.join(', ')); });
+    if (err.length){ lines.push(''); err.forEach(function(r){ lines.push('⚠️ ' + r.store + ': gagal dibaca'); }); }
+    lines.push(''); lines.push('✅ Lengkap (' + ok.length + '): ' + (ok.map(function(r){ return r.store; }).join(', ') || '-'));
+    state.report = lines.join('\n');
+
+    // Ambil waktu saat pengecekan selesai dijalankan (format HH:mm WIB)
+    var now = new Date();
+    var hh = String(now.getHours()).padStart(2, '0');
+    var mm = String(now.getMinutes()).padStart(2, '0');
+    var waktuEksekusi = hh + ':' + mm + ' WIB';
+
+    state.crit = { bad: bad, date: date, time: waktuEksekusi };
+
+    var html = '<div class="kpis">' +
+      stat('Tanggal dicek', 'Tgl ' + date + ' · ' + periodText(), '', '#2563eb') +
+      stat('Ada yang bolong', bad.length + ' store', bad.length ? 'bad' : 'ok', '#dc2626') +
+      stat('Input lengkap', ok.length + ' store', 'ok', '#059669') +
+      (err.length ? stat('Gagal dibaca', err.length + ' store', '', '#d97706') : '') + '</div>';
+
+    html += '<div class="head-row"><div class="section-title" style="--c:#dc2626"><span class="dotc"></span>Perlu ditindaklanjuti</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+      '<button class="btn ghost" onclick="copyReport()">📋 Salin laporan</button>' +
+      '<button class="btn wa" id="btnWA" onclick="sendWA()">💬 Teruskan ke WhatsApp</button>' +
+      '</div></div>';
+
+    if (bad.length){
+      html += '<div class="selbar"><label class="check"><input type="checkbox" id="waAll" checked onchange="toggleAllWA(this.checked)"> Pilih semua store</label>' +
+        '<span class="muted small" id="waCount"></span></div>';
+      html += '<div class="grid">' + bad.map(function(r, i){
+        return '<div class="card store-card bad"><label class="name"><span class="pick"><input type="checkbox" class="wa-pick" data-i="' + i + '" checked onchange="updateWaCount()"><span>' + esc(r.store) + '</span></span><span class="cnt">' + r.res.missing.length + ' bolong</span></label>' +
+          r.res.missing.map(function(m){ return '<span class="chip">' + sheetIcon(m) + ' ' + esc(m) + '</span>'; }).join('') + '</div>';
+      }).join('') + '</div>';
+    } else {
+      html += '<div class="empty">✓ Semua store sudah input lengkap<small>Tanggal ' + date + ' ' + esc(periodText()) + '</small></div>';
+    }
+
+    if (err.length){
+      html += '<div class="head-row"><div class="section-title" style="--c:#d97706"><span class="dotc"></span>Gagal dibaca</div></div><div class="grid">' +
+        err.map(function(r){
+          return '<div class="card store-card err"><div class="name">' + esc(r.store) + '</div><div class="muted small">' + esc(r.res.error) + '</div></div>';
+        }).join('') + '</div>';
+    }
+    if (ok.length){
+      html += '<div class="head-row"><div class="section-title" style="--c:#059669"><span class="dotc"></span>Lengkap</div></div><div class="okwrap">' +
+        ok.map(function(r){ return '<span class="chip ok">✓ ' + esc(r.store) + '</span>'; }).join('') + '</div>';
+    }
+
+    $('criticalResults').innerHTML = html;
+    updateWaCount();
+  }
+
+  /* ---------- Pilih store untuk follow up WhatsApp ---------- */
+  function pickedStores(){
+    var out = [];
+    document.querySelectorAll('.wa-pick').forEach(function(cb){
+      if (cb.checked) out.push(state.crit.bad[parseInt(cb.getAttribute('data-i'), 10)]);
+    });
+    return out;
+  }
+  function updateWaCount(){
+    var all = document.querySelectorAll('.wa-pick');
+    var n = pickedStores().length;
+    all.forEach(function(cb){ cb.closest('.store-card').classList.toggle('off', !cb.checked); });
+    var a = $('waAll');
+    if (a){ a.checked = all.length > 0 && n === all.length; a.indeterminate = n > 0 && n < all.length; }
+    if ($('waCount')) $('waCount').textContent = n + ' dari ' + all.length + ' store dipilih';
+    var b = $('btnWA');
+    if (b){
+      b.disabled = all.length > 0 && n === 0;
+      b.textContent = all.length ? '💬 Teruskan ke WhatsApp (' + n + ')' : '💬 Teruskan ke WhatsApp';
+    }
+  }
+  function toggleAllWA(v){
+    document.querySelectorAll('.wa-pick').forEach(function(cb){ cb.checked = v; });
+    updateWaCount();
+  }
+  function sendWA(){
+    var c = state.crit;
+    if (!c) return;
+    var picked = c.bad.length ? pickedStores() : [];
+    if (c.bad.length && !picked.length){ toast('Pilih minimal 1 store'); return; }
+    var waLines = [
+      'Selamat Siang kak, berikut store yang belum input aspek data analyst ya:',
+      'terupdate pukul : ' + c.time,
+      'Berikut item nya',
+      ''
+    ];
+    if (picked.length){
+      picked.forEach(function(r, idx){
+        waLines.push((idx + 1) + '. ' + r.store + ' : ' + r.res.missing.length + ' : ' + r.res.missing.join(', '));
+      });
+    } else {
+      waLines.push('Semua store sudah input lengkap.');
+    }
+    window.open('https://wa.me/6289656676683?text=' + encodeURIComponent(waLines.join('\n')), '_blank', 'noopener');
+  }
+
+  function copyReport(){
+    var ta = document.createElement('textarea');
+    ta.value = state.report; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(ta);
+    toast(ok ? 'Laporan disalin ✓' : 'Gagal menyalin, salin manual');
+  }
+
+  window.addEventListener('load', function(){ initDrive(false); });
+</script>
