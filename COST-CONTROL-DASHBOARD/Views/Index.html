@@ -88,14 +88,7 @@
       </div>
 
       <div id="ccAuthSignedOutState" class="cc-auth-signedout" hidden>
-        <h2 class="cc-auth-heading">Hubungkan Google Drive &amp; Google Sheets</h2>
-        <p class="cc-auth-desc">
-          Masuk dengan akun Google Anda untuk membaca folder Data Analysis, daftar 66 store, file Finding bulanan, Petty Cash, Raw Material, dan Retur Buah secara langsung. Saat layar persetujuan Google muncul, pastikan mencentang semua kotak izin (<strong>Pilih semua / Google Drive &amp; Google Sheets</strong>).
-        </p>
-        <div class="cc-auth-scopes">
-          <span class="cc-scope-tag">Google Drive</span>
-          <span class="cc-scope-tag">Google Sheets</span>
-        </div>
+        <h2 class="cc-auth-heading" id="ccAuthHeading">Masuk dengan Akun Google</h2>
         <div id="ccAuthNotice" class="cc-auth-notice" hidden></div>
         <button type="button" class="gsi-material-button" id="ccGoogleSignInBtn">
           <div class="gsi-material-button-state"></div>
@@ -109,13 +102,13 @@
                 <path fill="none" d="M0 0h48v48H0z"></path>
               </svg>
             </div>
-            <span class="gsi-material-button-contents" id="ccGoogleSignInLabel">Sign in with Google</span>
-            <span style="display: none;">Sign in with Google</span>
+            <span class="gsi-material-button-contents" id="ccGoogleSignInLabel">Lanjutkan dengan Akun Google</span>
+            <span style="display: none;">Lanjutkan dengan Akun Google</span>
           </div>
         </button>
-        <div class="cc-auth-switch-wrap">
+        <div class="cc-auth-switch-wrap" id="ccAuthSwitchWrap" hidden>
           <button type="button" class="cc-auth-switch-btn" id="ccGoogleSwitchAccountBtn">
-            Ganti Akun Google Lain
+            Ganti akun
           </button>
         </div>
         <div id="ccDirectAuthWrap" class="cc-auth-alt-wrap" hidden>

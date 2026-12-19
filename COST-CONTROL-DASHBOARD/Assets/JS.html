@@ -230,12 +230,38 @@
   };
   var cachedAccessToken = null;
   var hasServerSession = false;
-  var preferredEmail = 'qcc@jusantara.com';
+  var KEY_LAST_EMAIL = 'cc_last_google_email';
+  var KEY_LAST_NAME = 'cc_last_google_name';
   var needsConsentPrompt = false;
   var authModulePromise = null;
   var authApiCtx = null;
   var authAttemptSeq = 0;
   var activeStubPopup = null;
+
+  function getLastGoogleAccount() {
+    try {
+      return {
+        email: (localStorage.getItem(KEY_LAST_EMAIL) || '').trim(),
+        name: (localStorage.getItem(KEY_LAST_NAME) || '').trim()
+      };
+    } catch (e) {
+      return { email: '', name: '' };
+    }
+  }
+
+  function saveLastGoogleAccount(email, name) {
+    try {
+      if (email) localStorage.setItem(KEY_LAST_EMAIL, String(email).trim());
+      if (name) localStorage.setItem(KEY_LAST_NAME, String(name).trim());
+    } catch (e) {}
+  }
+
+  function clearLastGoogleAccount() {
+    try {
+      localStorage.removeItem(KEY_LAST_EMAIL);
+      localStorage.removeItem(KEY_LAST_NAME);
+    } catch (e) {}
+  }
 
   var MUTATING_WORKSPACE_RPCS = {
     runAutoFindingFromSidebar: 'Menulis hasil Auto Finding ke file Finding bulanan (Google Sheets).',
@@ -348,11 +374,20 @@
     if (switchBtn) {
       switchBtn.disabled = !!authState.isSigningIn;
     }
+    var lastAcc = getLastGoogleAccount();
+    var targetHint = (authState.user && authState.user.email) || lastAcc.email;
+    var headingEl = document.getElementById('ccAuthHeading');
+    var switchWrap = document.getElementById('ccAuthSwitchWrap');
+    if (headingEl) {
+      headingEl.textContent = targetHint ? 'Lanjutkan ke Dashboard' : 'Masuk dengan Akun Google';
+    }
     if (signInLabel) {
-      var targetHint = (authState.user && authState.user.email) || preferredEmail;
       signInLabel.textContent = targetHint
         ? 'Lanjutkan dengan ' + targetHint
-        : 'Sign in with Google';
+        : 'Lanjutkan dengan Akun Google';
+    }
+    if (switchWrap) {
+      switchWrap.hidden = !targetHint;
     }
     if (signOutBtn) {
       signOutBtn.hidden = !authState.user && !hasServerSession;
@@ -398,9 +433,6 @@
         if (!cfgRes || !cfgRes.ok || !cfgRes.firebaseConfig) {
           throw new Error((cfgRes && cfgRes.error) || 'Konfigurasi Google OAuth tidak tersedia.');
         }
-        if (cfgRes.preferredEmail) {
-          preferredEmail = String(cfgRes.preferredEmail).trim() || preferredEmail;
-        }
         return Promise.all([
           import('https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js'),
           import('https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js')
@@ -411,7 +443,10 @@
           var auth = authMod.getAuth(app);
           var provider = new authMod.GoogleAuthProvider();
           (cfgRes.scopes || []).forEach(function (sc) { provider.addScope(sc); });
-          provider.setCustomParameters({ login_hint: preferredEmail, access_type: 'online' });
+          var initParams = { access_type: 'online' };
+          var lastAcc = getLastGoogleAccount();
+          if (lastAcc.email) initParams.login_hint = lastAcc.email;
+          provider.setCustomParameters(initParams);
           authApiCtx = { auth: auth, authMod: authMod, provider: provider };
           return authApiCtx;
         });
@@ -429,7 +464,7 @@
     if (opts.forceAccountPicker) {
       params.prompt = 'select_account consent';
     } else {
-      var targetEmail = (authState.user && authState.user.email) || preferredEmail || 'qcc@jusantara.com';
+      var targetEmail = (authState.user && authState.user.email) || getLastGoogleAccount().email;
       if (targetEmail) params.login_hint = targetEmail;
       if (opts.forceConsent || needsConsentPrompt) {
         params.prompt = 'consent';
@@ -496,6 +531,7 @@
             email: payload.email || '',
             displayName: payload.name || payload.email || 'Google User'
           };
+          saveLastGoogleAccount(authState.user.email, authState.user.displayName);
           authState.needsAuth = false;
           authState.isCheckingAuth = false;
           authState.notice = '';
@@ -536,6 +572,7 @@
                   cachedAccessToken = cred.accessToken;
                   hasServerSession = true;
                   authState.user = redirRes.user;
+                  saveLastGoogleAccount(redirRes.user && redirRes.user.email, uName);
                   authState.needsAuth = false;
                   authState.isCheckingAuth = false;
                   authState.notice = '';
@@ -577,12 +614,12 @@
                   updateAuthUI();
                 } else if (!authState.isSigningIn) {
                   authState.user = user || null;
+                  if (user && user.email) {
+                    saveLastGoogleAccount(user.email, user.displayName || '');
+                  }
                   cachedAccessToken = null;
                   authState.needsAuth = true;
                   authState.isCheckingAuth = false;
-                  if (user && user.email && !authState.notice) {
-                    authState.notice = 'Akun Google (' + user.email + ') terdeteksi. Klik tombol di bawah untuk mengaktifkan kembali sesi Drive & Sheets (~1 jam).';
-                  }
                   updateAuthUI();
                 }
               });
@@ -725,6 +762,7 @@
           cachedAccessToken = credential.accessToken;
           hasServerSession = true;
           authState.user = result.user;
+          saveLastGoogleAccount(result.user && result.user.email, uName);
           authState.needsAuth = false;
           authState.isCheckingAuth = false;
           authState.notice = '';
@@ -784,6 +822,7 @@
     cachedAccessToken = null;
     hasServerSession = false;
     needsConsentPrompt = false;
+    clearLastGoogleAccount();
     authState.user = null;
     authState.needsAuth = true;
     authState.notice = '';
