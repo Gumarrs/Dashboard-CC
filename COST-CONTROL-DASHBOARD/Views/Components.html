@@ -1210,10 +1210,10 @@ function renderCritical(results, date){
       <div class="control-group">
         <div class="step-head"><span class="step-no">2</span>Periode</div>
         <div class="week-presets">
-          <button type="button" class="preset-btn active" onclick="setWeekPreset(1, 7, 'Week 1', this)">Week 1<small>Tgl 1-7</small></button>
-          <button type="button" class="preset-btn" onclick="setWeekPreset(8, 14, 'Week 2', this)">Week 2<small>Tgl 8-14</small></button>
-          <button type="button" class="preset-btn" onclick="setWeekPreset(15, 21, 'Week 3', this)">Week 3<small>Tgl 15-21</small></button>
-          <button type="button" class="preset-btn" onclick="setWeekPreset(22, 31, 'Week 4', this)">Week 4<small>Tgl 22-31</small></button>
+          <button type="button" class="preset-btn active" onclick="setWeekPreset(1, 8, 'Week 1', this)">Week 1<small>Tgl 1-8</small></button>
+          <button type="button" class="preset-btn" onclick="setWeekPreset(1, 15, 'Week 2', this)">Week 2<small>Tgl 1-15</small></button>
+          <button type="button" class="preset-btn" onclick="setWeekPreset(1, 22, 'Week 3', this)">Week 3<small>Tgl 1-22</small></button>
+          <button type="button" class="preset-btn" onclick="setWeekPreset(1, 31, 'Week 4', this)">Week 4<small>Tgl 1-31</small></button>
           <button type="button" class="preset-btn" onclick="setWeekPreset(1, 31, 'Bulan', this)">Bulan<small>Tgl 1-31</small></button>
         </div>
         <label class="field-label">Atau atur rentang tanggal sendiri</label>
@@ -1221,7 +1221,7 @@ function renderCritical(results, date){
           <span>Tgl</span>
           <input type="number" id="startDate" min="1" max="31" value="1" onchange="onManualDateChange()">
           <span>s/d</span>
-          <input type="number" id="endDate" min="1" max="31" value="7" onchange="onManualDateChange()">
+          <input type="number" id="endDate" min="1" max="31" value="8" onchange="onManualDateChange()">
         </div>
       </div>
 
