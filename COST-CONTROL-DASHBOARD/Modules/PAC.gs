@@ -331,7 +331,6 @@ function analyzeStoreExpenses(fileId, filterInput) {
     const range = sheet.getRange(1, 1, lastRow, maxCols);
     const displayValues = range.getDisplayValues();
     const rawValues = range.getValues();
-    const bgColors = range.getBackgrounds();
 
     // Cari header dinamis
     let headerRowIdx = -1;
@@ -365,12 +364,14 @@ function analyzeStoreExpenses(fileId, filterInput) {
 
     if (headerRowIdx === -1) continue;
 
+    const bgColors = range.getBackgrounds();
+
     // Deteksi warna legenda non-pengeluaran di kolom K (jika ada)
     const nonExpenseColors = new Set(["#00ff00", "#ffff00", "#00ffff"]);
     for (let r = 0; r < Math.min(5, displayValues.length); r++) {
       if (maxCols >= 11) {
         const legText = String(displayValues[r][10] || "").toLowerCase().trim();
-        const legBg = String(bgColors[r][10] || "").toLowerCase();
+        const legBg = String((bgColors[r] && bgColors[r][10]) || "").toLowerCase();
         if (["cash", "setoran", "selisih kasir"].some(k => legText.includes(k)) && legBg !== "#ffffff") {
           nonExpenseColors.add(legBg);
         }
@@ -387,7 +388,7 @@ function analyzeStoreExpenses(fileId, filterInput) {
     for (let r = headerRowIdx + 1; r < displayValues.length; r++) {
       const dispRow = displayValues[r];
       const valRow = rawValues[r];
-      const bgRincian = String(bgColors[r][colMap.rincian] || "").toLowerCase();
+      const bgRincian = String((bgColors[r] && bgColors[r][colMap.rincian]) || "").toLowerCase();
 
       const tglCell = String(dispRow[colMap.tanggal] || "").trim();
       if (tglCell) {

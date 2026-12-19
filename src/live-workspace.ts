@@ -44,6 +44,7 @@ interface LiveSheetState {
   protectedRanges: any[];
   loaded: boolean;
   valuesLoaded: boolean;
+  backgroundsLoaded: boolean;
   formatsLoaded: boolean;
   formatsLoadedMaxRow: number;
   formatsLoadedMaxCol: number;
@@ -219,11 +220,16 @@ function formatDateInJakarta(d: Date, pattern: string): string {
   return `${yyyy}-${MM}-${dd} ${HH}:${mm}:${ss}`;
 }
 
+export interface LiveWorkspaceOptions {
+  includeBackgroundsOnOpen?: boolean;
+}
+
 export function createLiveWorkspaceServices(
   accessToken: string,
   userEmail: string,
   wrapBlob: (bytes: Buffer, contentType: string, name: string) => any,
-  userKey = userEmail
+  userKey = userEmail,
+  options: LiveWorkspaceOptions = {}
 ) {
   const ssCache = new Map<string, LiveSpreadsheetState>();
   const fileMetaCache = new Map<string, any>();
@@ -434,6 +440,7 @@ export function createLiveWorkspaceServices(
         oldest.rows = [];
         oldest.loaded = false;
         oldest.valuesLoaded = false;
+        oldest.backgroundsLoaded = false;
         oldest.formatsLoaded = false;
         oldest.formatsLoadedMaxRow = 0;
         oldest.formatsLoadedMaxCol = 0;
@@ -486,13 +493,18 @@ export function createLiveWorkspaceServices(
     sheet.rows = outRows;
     sheet.valuesLoaded = true;
     sheet.loaded = true;
+    sheet.backgroundsLoaded = false;
     sheet.formatsLoaded = false;
     sheet.formatsLoadedMaxRow = 0;
     sheet.formatsLoadedMaxCol = 0;
     touchLoadedSheet(sheet);
   }
 
-  function applySheetGridRowData(sheet: LiveSheetState, rowData: any[] | undefined) {
+  function applySheetGridRowData(
+    sheet: LiveSheetState,
+    rowData: any[] | undefined,
+    includeBackgrounds = false
+  ) {
     const srcRows = Array.isArray(rowData) ? rowData : [];
     const outRows: LiveCell[][] = [];
     for (let r = 0; r < srcRows.length; r++) {
@@ -517,7 +529,18 @@ export function createLiveWorkspaceServices(
           else if ('boolValue' in ev) raw = ev.boolValue;
           else if ('errorValue' in ev) raw = dispStr || ev.errorValue?.message || '#ERROR!';
         }
-        if ((raw === undefined || raw === null || raw === '') && dispStr === '') {
+        const bg = includeBackgrounds
+          ? rgbObjToHex(
+              cellMeta?.effectiveFormat?.backgroundColorStyle?.rgbColor ||
+                cellMeta?.effectiveFormat?.backgroundColor,
+              '#ffffff'
+            )
+          : '#ffffff';
+        if (
+          (raw === undefined || raw === null || raw === '') &&
+          dispStr === '' &&
+          bg === '#ffffff'
+        ) {
           rowCells[c] = EMPTY_CELL;
           continue;
         }
@@ -534,7 +557,7 @@ export function createLiveWorkspaceServices(
         rowCells[c] = {
           value,
           display,
-          bg: '#ffffff',
+          bg,
           fontColor: '#0f172a',
           fontWeight: 'normal',
           numberFormat: 'General',
@@ -555,6 +578,7 @@ export function createLiveWorkspaceServices(
     sheet.rows = outRows;
     sheet.valuesLoaded = true;
     sheet.loaded = true;
+    sheet.backgroundsLoaded = includeBackgrounds;
     sheet.formatsLoaded = false;
     sheet.formatsLoadedMaxRow = 0;
     sheet.formatsLoadedMaxCol = 0;
@@ -617,6 +641,111 @@ export function createLiveWorkspaceServices(
     }
   }
 
+  function applyBackgroundRowData(sheet: LiveSheetState, rowData: any[] | undefined) {
+    const srcRows = Array.isArray(rowData) ? rowData : [];
+    for (let r = 0; r < srcRows.length; r++) {
+      const vals: any[] = srcRows[r]?.values || [];
+      if (!vals.length) continue;
+      while (sheet.rows.length <= r) sheet.rows.push([]);
+      const rowArr = sheet.rows[r];
+      for (let c = 0; c < vals.length; c++) {
+        const cellMeta = vals[c];
+        if (!cellMeta?.effectiveFormat) continue;
+        const bgObj =
+          cellMeta.effectiveFormat.backgroundColorStyle?.rgbColor ||
+          cellMeta.effectiveFormat.backgroundColor;
+        const bg = rgbObjToHex(bgObj, '#ffffff');
+        if (bg === '#ffffff') continue;
+        while (rowArr.length <= c) rowArr.push(EMPTY_CELL);
+        if (rowArr[c] === EMPTY_CELL || Object.isFrozen(rowArr[c])) {
+          rowArr[c] = {
+            value: '',
+            display: '',
+            bg,
+            fontColor: '#0f172a',
+            fontWeight: 'normal',
+            numberFormat: 'General',
+            validation: null
+          };
+        } else {
+          rowArr[c].bg = bg;
+        }
+      }
+    }
+    sheet.backgroundsLoaded = true;
+    touchLoadedSheet(sheet);
+  }
+
+  function loadSheetBackgrounds(ss: LiveSpreadsheetState, sheet: LiveSheetState, minRow = 1, minCol = 1) {
+    loadSheetValues(ss, sheet);
+    const neededRow = Math.min(sheet.maxRows, Math.max(1, minRow));
+    const neededCol = Math.min(sheet.maxCols, Math.max(1, minCol));
+    if (
+      sheet.backgroundsLoaded ||
+      (sheet.formatsLoaded && neededRow <= sheet.formatsLoadedMaxRow && neededCol <= sheet.formatsLoadedMaxCol)
+    ) {
+      touchLoadedSheet(sheet);
+      return;
+    }
+
+    const makeTarget = (sh: LiveSheetState, rMin: number, cMin: number) => {
+      const maxPopCols = sh.rows.reduce((m, r) => Math.max(m, r.length), 0);
+      const rows = Math.max(1, Math.min(sh.maxRows, Math.max(sh.rows.length, rMin, 1)));
+      const cols = Math.max(1, Math.min(sh.maxCols, Math.max(maxPopCols, cMin, 1)));
+      return { sh, rows, cols };
+    };
+    const primary = makeTarget(sheet, neededRow, neededCol);
+    const targets = [primary];
+    let totalCells = primary.rows * primary.cols;
+    for (const s of ss.sheets) {
+      if (s === sheet || s.hidden || !s.valuesLoaded || s.backgroundsLoaded || s.formatsLoaded) continue;
+      if (s.rows.length < 1) continue;
+      const t = makeTarget(s, 1, 1);
+      const cells = t.rows * t.cols;
+      if (cells > 60_000) continue;
+      if (targets.length >= 15 || totalCells + cells > 120_000) break;
+      targets.push(t);
+      totalCells += cells;
+    }
+
+    const fetchTargets = (list: typeof targets) => {
+      const rangesQuery = list
+        .map(
+          t =>
+            `ranges=${encodeURIComponent(
+              `'${t.sh.title.replace(/'/g, "''")}'!A1:${colIndexToLetter(t.cols)}${t.rows}`
+            )}`
+        )
+        .join('&');
+      const url =
+        `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(ss.id)}` +
+        `?${rangesQuery}&includeGridData=true` +
+        `&fields=sheets(properties(sheetId),data(rowData(values(effectiveFormat(backgroundColor,backgroundColorStyle)))))`;
+      const data = fetchGoogleJson<any>(accessToken, url);
+      const byId = new Map<number, any>();
+      for (const apiSheet of data?.sheets || []) {
+        if (apiSheet?.properties?.sheetId !== undefined) {
+          byId.set(apiSheet.properties.sheetId, apiSheet);
+        }
+      }
+      for (const t of list) {
+        const apiSheet = byId.get(t.sh.sheetId);
+        applyBackgroundRowData(t.sh, apiSheet?.data?.[0]?.rowData);
+      }
+    };
+
+    try {
+      fetchTargets(targets);
+    } catch (err: any) {
+      const code = err instanceof GoogleWorkspaceError ? err.statusCode : 0;
+      if (targets.length > 1 && code !== 401 && code !== 403 && code !== 404 && code !== 429) {
+        fetchTargets([primary]);
+      } else {
+        throw err;
+      }
+    }
+  }
+
   function loadSheetFormats(ss: LiveSpreadsheetState, sheet: LiveSheetState, minRow = 1, minCol = 1) {
     loadSheetValues(ss, sheet);
     const neededRow = Math.min(sheet.maxRows, Math.max(1, minRow));
@@ -636,7 +765,7 @@ export function createLiveWorkspaceServices(
     );
     const fetchCols = Math.max(
       1,
-      Math.min(sheet.maxCols, Math.max(maxPopulatedCols, neededCol, sheet.formatsLoadedMaxCol, 26))
+      Math.min(sheet.maxCols, Math.max(maxPopulatedCols, neededCol, sheet.formatsLoadedMaxCol, 1))
     );
     const rangeA1 = `'${sheet.title.replace(/'/g, "''")}'!A1:${colIndexToLetter(fetchCols)}${fetchRows}`;
     const url =
@@ -711,6 +840,7 @@ export function createLiveWorkspaceServices(
         }
       }
     }
+    sheet.backgroundsLoaded = true;
     sheet.formatsLoaded = true;
     sheet.formatsLoadedMaxRow = fetchRows;
     sheet.formatsLoadedMaxCol = fetchCols;
@@ -1018,7 +1148,7 @@ export function createLiveWorkspaceServices(
       },
       setValue: (v: any) => api.setValues([[v]]),
       getBackgrounds: () => {
-        loadSheetFormats(ss, sheet, row + numRows - 1, col + numCols - 1);
+        loadSheetBackgrounds(ss, sheet, row + numRows - 1, col + numCols - 1);
         const out: string[][] = [];
         for (let r = 0; r < numRows; r++) {
           const rowArr: string[] = [];
@@ -1374,6 +1504,7 @@ export function createLiveWorkspaceServices(
               destSheet.loaded = false;
             }
             if (pasteType !== 'PASTE_VALUES') {
+              destSheet.backgroundsLoaded = false;
               destSheet.formatsLoaded = false;
               destSheet.formatsLoadedMaxRow = 0;
               destSheet.formatsLoadedMaxCol = 0;
@@ -1734,26 +1865,48 @@ export function createLiveWorkspaceServices(
       if (ssCache.has(id)) return wrapSpreadsheet(ssCache.get(id)!);
       let meta: any;
       let hasGridData = false;
-      try {
-        // Single API Read request for metadata + all sheet values (cuts quota usage 3x vs metadata + 2x batchGet)
-        meta = fetchGoogleJson<any>(
-          accessToken,
-          `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}` +
-            `?includeGridData=true` +
-            `&fields=spreadsheetId,spreadsheetUrl,properties(title,timeZone),sheets(properties(sheetId,title,hidden,gridProperties(rowCount,columnCount)),merges,data(rowData(values(effectiveValue,formattedValue))))`
-        );
-        hasGridData = true;
-      } catch (err: any) {
-        const code = err instanceof GoogleWorkspaceError ? err.statusCode : 0;
-        if (code === 401 || code === 403 || code === 404 || code === 429) {
-          throw err;
+      let hasBackgroundData = false;
+      const wantBg = !!options.includeBackgroundsOnOpen;
+      if (wantBg) {
+        try {
+          // Single API Read request for metadata + values + background colors (PAC: 1 req/store instead of 13)
+          meta = fetchGoogleJson<any>(
+            accessToken,
+            `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}` +
+              `?includeGridData=true` +
+              `&fields=spreadsheetId,spreadsheetUrl,properties(title,timeZone),sheets(properties(sheetId,title,hidden,gridProperties(rowCount,columnCount)),merges,data(rowData(values(effectiveValue,formattedValue,effectiveFormat(backgroundColor,backgroundColorStyle)))))`
+          );
+          hasGridData = true;
+          hasBackgroundData = true;
+        } catch (err: any) {
+          const code = err instanceof GoogleWorkspaceError ? err.statusCode : 0;
+          if (code === 401 || code === 403 || code === 404 || code === 429) {
+            throw err;
+          }
         }
-        // Fallback to metadata-only fetch for oversized workbooks or transient response errors
-        meta = fetchGoogleJson<any>(
-          accessToken,
-          `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}` +
-            `?fields=spreadsheetId,spreadsheetUrl,properties(title,timeZone),sheets(properties(sheetId,title,hidden,gridProperties(rowCount,columnCount)),merges)`
-        );
+      }
+      if (!meta) {
+        try {
+          // Single API Read request for metadata + all sheet values (cuts quota usage 3x vs metadata + 2x batchGet)
+          meta = fetchGoogleJson<any>(
+            accessToken,
+            `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}` +
+              `?includeGridData=true` +
+              `&fields=spreadsheetId,spreadsheetUrl,properties(title,timeZone),sheets(properties(sheetId,title,hidden,gridProperties(rowCount,columnCount)),merges,data(rowData(values(effectiveValue,formattedValue))))`
+          );
+          hasGridData = true;
+        } catch (err: any) {
+          const code = err instanceof GoogleWorkspaceError ? err.statusCode : 0;
+          if (code === 401 || code === 403 || code === 404 || code === 429) {
+            throw err;
+          }
+          // Fallback to metadata-only fetch for oversized workbooks or transient response errors
+          meta = fetchGoogleJson<any>(
+            accessToken,
+            `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}` +
+              `?fields=spreadsheetId,spreadsheetUrl,properties(title,timeZone),sheets(properties(sheetId,title,hidden,gridProperties(rowCount,columnCount)),merges)`
+          );
+        }
       }
       const ssState: LiveSpreadsheetState = {
         id: meta.spreadsheetId || id,
@@ -1778,13 +1931,14 @@ export function createLiveWorkspaceServices(
             protectedRanges: [],
             loaded: false,
             valuesLoaded: false,
+            backgroundsLoaded: false,
             formatsLoaded: false,
             formatsLoadedMaxRow: 0,
             formatsLoadedMaxCol: 0,
             rows: []
           };
           if (hasGridData) {
-            applySheetGridRowData(sh, s.data?.[0]?.rowData);
+            applySheetGridRowData(sh, s.data?.[0]?.rowData, hasBackgroundData);
           }
           return sh;
         })

@@ -1119,7 +1119,8 @@ export class GasSandbox {
       accessToken,
       userEmail,
       (bytes, contentType, name) => this.wrapBlob(bytes, contentType, name),
-      userKey
+      userKey,
+      { includeBackgroundsOnOpen: fnName === 'analyzeStoreExpenses' }
     );
     const uCache = this.getUserMap(this.userCaches, userKey);
     const uProps = this.getUserMap(this.userProperties, userKey);

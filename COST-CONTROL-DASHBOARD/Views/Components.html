@@ -3172,7 +3172,13 @@ function renderCritical(results, date){
         try {
           let res;
           try { res = await fetchStore(s.id, filter); }
-          catch (e) { res = await fetchStore(s.id, filter); } // coba sekali lagi
+          catch (e) {
+            const msg = String((e && e.message) || e || '').toLowerCase();
+            if (/401|403|404|sesi google|login ulang|izin|akses|permission|not found|quota exceeded|rate limit/.test(msg)) {
+              throw e;
+            }
+            res = await fetchStore(s.id, filter); // coba sekali lagi untuk error sementara
+          }
           ok[i] = { storeName: s.storeName, result: res };
         } catch (err) {
           failed.push({ storeName: s.storeName, message: (err && err.message) || String(err) });
