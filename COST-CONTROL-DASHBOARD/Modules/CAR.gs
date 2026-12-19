@@ -1386,6 +1386,7 @@ function checkSheetAnomaly(sheetUrl) {
     return {
       success: true,
       storeName: storeName,
+      spreadsheetUrl: (typeof ss.getUrl === 'function' ? ss.getUrl() : '') || ('https://docs.google.com/spreadsheets/d/' + ssId + '/edit'),
       anomaliesSO: anomaliesSO,
       anomaliesVar: varResult.list,
       varianceSummaryRp: {

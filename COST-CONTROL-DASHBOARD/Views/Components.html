@@ -112,6 +112,11 @@
   .eyebrow{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--b1)}
   .eyebrow::before{content:"$ ";color:var(--b3)}
   .result-head input{width:280px}
+  .store-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 0}
+  .store-title-row h2{margin:0}
+  .store-sheet-sep{color:var(--muted);font-weight:500}
+  .store-sheet-link{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:600;color:var(--b1);text-decoration:none;padding:3px 10px;border-radius:6px;background:#eff6ff;border:1px solid #dbeafe;transition:.15s}
+  .store-sheet-link:hover{background:#dbeafe;border-color:var(--b1)}
 
   /* Bar menempel: kategori + filter tetap terlihat saat scroll */
   .stickybar{position:sticky;top:0;z-index:20;background:var(--bg);padding:8px 6px 10px;margin:0 -6px;box-shadow:0 8px 8px -8px rgba(15,23,42,.18)}
@@ -261,7 +266,11 @@
           <div class="result-head">
             <div>
               <div class="eyebrow" id="resultPeriod"></div>
-              <h2 id="storeTitle"></h2>
+              <div class="store-title-row">
+                <h2 id="storeTitle"></h2>
+                <span class="store-sheet-sep" id="openSpreadsheetSep" style="display:none">-</span>
+                <a id="openSpreadsheetLink" class="store-sheet-link" href="#" target="_blank" rel="noopener noreferrer" style="display:none">Buka Spreadsheet ↗</a>
+              </div>
               <div class="muted" id="totalFindings"></div>
             </div>
             <input type="search" id="searchInput" oninput="filterTable()" placeholder="🔍 Cari item…">
@@ -528,6 +537,21 @@
   function renderResults(res){
     $('storeTitle').textContent = res.storeName || '';
     $('resultPeriod').textContent = '📍 ' + periodText();
+    var sheetLink = $('openSpreadsheetLink');
+    var sheetSep = $('openSpreadsheetSep');
+    var rawUrl = String(res.spreadsheetUrl || '').trim();
+    var safeUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : '';
+    if (sheetLink && sheetSep){
+      if (safeUrl){
+        sheetLink.href = safeUrl;
+        sheetLink.style.display = '';
+        sheetSep.style.display = '';
+      } else {
+        sheetLink.removeAttribute('href');
+        sheetLink.style.display = 'none';
+        sheetSep.style.display = 'none';
+      }
+    }
 
     var tabs = [
       { label:'Daily SO', ic:'📦', c:'#2563eb', bg:'#eff6ff', rows: res.anomaliesSO || [], view: groupSO(res.anomaliesSO || []),
