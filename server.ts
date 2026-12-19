@@ -374,6 +374,17 @@ app.post('/api/rpc/:fn', (req, res) => {
   }
 });
 
+app.use((err: any, req: Request, res: Response, _next: any) => {
+  if (res.headersSent) return;
+  const status = Number(err?.status || err?.statusCode) || 500;
+  const message = err?.message || String(err || 'Terjadi kesalahan server.');
+  if (req.path.startsWith('/api/')) {
+    res.status(status).json({ ok: false, error: message });
+    return;
+  }
+  res.status(status).send(`<pre>${message}</pre>`);
+});
+
 if (!process.env.VERCEL) {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Cost Control Dashboard listening on http://0.0.0.0:${PORT}`);

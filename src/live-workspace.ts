@@ -48,6 +48,7 @@ interface LiveSheetState {
   formatsLoaded: boolean;
   formatsLoadedMaxRow: number;
   formatsLoadedMaxCol: number;
+  validationCache: Map<string, LiveValidationRule | null>;
   rows: LiveCell[][];
 }
 
@@ -746,6 +747,94 @@ export function createLiveWorkspaceServices(
     }
   }
 
+  function parseApiDataValidation(dv: any): LiveValidationRule | null {
+    if (!dv?.condition) return null;
+    const cond = dv.condition;
+    if (cond.type === 'ONE_OF_LIST') {
+      return {
+        criteriaType: 'VALUE_IN_LIST',
+        criteriaValues: [(cond.values || []).map((v: any) => v.userEnteredValue || ''), true],
+        allowInvalid: !dv.strict
+      };
+    }
+    if (cond.type === 'ONE_OF_RANGE') {
+      const formula = String(cond.values?.[0]?.userEnteredValue || '').replace(/^=/, '');
+      return {
+        criteriaType: 'VALUE_IN_RANGE',
+        criteriaValues: [formula],
+        allowInvalid: !dv.strict
+      };
+    }
+    return null;
+  }
+
+  function loadRangeValidations(
+    ss: LiveSpreadsheetState,
+    sheet: LiveSheetState,
+    startRow: number,
+    startCol: number,
+    numRows: number,
+    numCols: number
+  ) {
+    const r1 = Math.max(1, Math.min(sheet.maxRows, startRow));
+    const c1 = Math.max(1, Math.min(sheet.maxCols, startCol));
+    const r2 = Math.max(r1, Math.min(sheet.maxRows, startRow + numRows - 1));
+    const c2 = Math.max(c1, Math.min(sheet.maxCols, startCol + numCols - 1));
+
+    let hasMissing = false;
+    for (let r = r1; r <= r2 && !hasMissing; r++) {
+      for (let c = c1; c <= c2; c++) {
+        const coveredByFormats =
+          sheet.formatsLoaded && r <= sheet.formatsLoadedMaxRow && c <= sheet.formatsLoadedMaxCol;
+        if (!coveredByFormats && !sheet.validationCache.has(`${r}:${c}`)) {
+          hasMissing = true;
+          break;
+        }
+      }
+    }
+    if (!hasMissing) return;
+
+    // For single-cell probes (e.g. ARFI checking cols E..I on the same row), grab cols A..max(c2, 10) in one tiny request
+    const fetchC1 = numRows === 1 && numCols === 1 ? 1 : c1;
+    const fetchC2 =
+      numRows === 1 && numCols === 1 ? Math.min(sheet.maxCols, Math.max(c2, 10)) : c2;
+    const rangeA1 = `'${sheet.title.replace(/'/g, "''")}'!${colIndexToLetter(fetchC1)}${r1}:${colIndexToLetter(fetchC2)}${r2}`;
+    const url =
+      `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(ss.id)}` +
+      `?ranges=${encodeURIComponent(rangeA1)}&includeGridData=true` +
+      `&fields=sheets(data(startRow,startColumn,rowData(values(dataValidation))))`;
+    const data = fetchGoogleJson<any>(accessToken, url);
+    const grid = data?.sheets?.[0]?.data?.[0];
+    const rowData: any[] = grid?.rowData || [];
+    const baseRow = (typeof grid?.startRow === 'number' ? grid.startRow : r1 - 1) + 1;
+    const baseCol = (typeof grid?.startColumn === 'number' ? grid.startColumn : fetchC1 - 1) + 1;
+
+    for (let r = r1; r <= r2; r++) {
+      for (let c = fetchC1; c <= fetchC2; c++) {
+        if (!sheet.validationCache.has(`${r}:${c}`)) {
+          sheet.validationCache.set(`${r}:${c}`, null);
+        }
+      }
+    }
+    for (let ri = 0; ri < rowData.length; ri++) {
+      const vals: any[] = rowData[ri]?.values || [];
+      const absR = baseRow + ri;
+      for (let ci = 0; ci < vals.length; ci++) {
+        const absC = baseCol + ci;
+        if (absR < r1 || absR > r2 || absC < fetchC1 || absC > fetchC2) continue;
+        const parsed = parseApiDataValidation(vals[ci]?.dataValidation);
+        sheet.validationCache.set(`${absR}:${absC}`, parsed);
+        if (
+          sheet.valuesLoaded &&
+          sheet.rows[absR - 1]?.[absC - 1] &&
+          !Object.isFrozen(sheet.rows[absR - 1][absC - 1])
+        ) {
+          sheet.rows[absR - 1][absC - 1].validation = parsed;
+        }
+      }
+    }
+  }
+
   function loadSheetFormats(ss: LiveSpreadsheetState, sheet: LiveSheetState, minRow = 1, minCol = 1) {
     loadSheetValues(ss, sheet);
     const neededRow = Math.min(sheet.maxRows, Math.max(1, minRow));
@@ -793,23 +882,9 @@ export function createLiveWorkspaceServices(
         const fontWeight = cellMeta.effectiveFormat?.textFormat?.bold ? 'bold' : 'normal';
         const numberFormat = cellMeta.effectiveFormat?.numberFormat?.pattern || 'General';
 
-        let validation: LiveValidationRule | null = null;
-        if (cellMeta.dataValidation?.condition) {
-          const cond = cellMeta.dataValidation.condition;
-          if (cond.type === 'ONE_OF_LIST') {
-            validation = {
-              criteriaType: 'VALUE_IN_LIST',
-              criteriaValues: [(cond.values || []).map((v: any) => v.userEnteredValue || ''), true],
-              allowInvalid: !cellMeta.dataValidation.strict
-            };
-          } else if (cond.type === 'ONE_OF_RANGE') {
-            const formula = String(cond.values?.[0]?.userEnteredValue || '').replace(/^=/, '');
-            validation = {
-              criteriaType: 'VALUE_IN_RANGE',
-              criteriaValues: [formula],
-              allowInvalid: !cellMeta.dataValidation.strict
-            };
-          }
+        const validation = parseApiDataValidation(cellMeta.dataValidation);
+        if (validation) {
+          sheet.validationCache.set(`${r + 1}:${c + 1}`, validation);
         }
 
         const isDefault =
@@ -891,11 +966,20 @@ export function createLiveWorkspaceServices(
   }
 
   function resolveValidationRangeArg(ss: LiveSpreadsheetState, currentSheet: LiveSheetState, ref: string) {
-    const parsed = parseA1Notation(ref, currentSheet.maxRows, currentSheet.maxCols);
-    const targetSheet = parsed.sheetName
-      ? ss.sheets.find(s => s.title === parsed.sheetName) || currentSheet
+    const prelim = parseA1Notation(ref, currentSheet.maxRows, currentSheet.maxCols);
+    const targetSheet = prelim.sheetName
+      ? ss.sheets.find(s => s.title === prelim.sheetName) || currentSheet
       : currentSheet;
-    return wrapRange(ss, targetSheet, parsed.row, parsed.col, parsed.numRows, parsed.numCols);
+    const parsed = parseA1Notation(ref, targetSheet.maxRows, targetSheet.maxCols);
+    let numRows = parsed.numRows;
+    const rangePart = String(ref.split('!').pop() || '').trim();
+    const endRef = rangePart.includes(':') ? rangePart.split(':').pop() || '' : '';
+    if (endRef && !/\d/.test(endRef)) {
+      loadSheetValues(ss, targetSheet);
+      const populatedRows = Math.max(1, targetSheet.rows.length);
+      numRows = Math.max(1, Math.min(numRows, Math.max(1, populatedRows - parsed.row + 1)));
+    }
+    return wrapRange(ss, targetSheet, parsed.row, parsed.col, numRows, parsed.numCols);
   }
 
   function buildValidationWrapper(
@@ -1307,17 +1391,26 @@ export function createLiveWorkspaceServices(
         return api;
       },
       getDataValidation: () => {
-        loadSheetFormats(ss, sheet, row, col);
-        const cell = sheet.rows[row - 1]?.[col - 1];
-        return buildValidationWrapper(ss, sheet, cell?.validation);
+        loadRangeValidations(ss, sheet, row, col, 1, 1);
+        const key = `${row}:${col}`;
+        const rule = sheet.validationCache.has(key)
+          ? sheet.validationCache.get(key)
+          : sheet.rows[row - 1]?.[col - 1]?.validation;
+        return buildValidationWrapper(ss, sheet, rule);
       },
       getDataValidations: () => {
-        loadSheetFormats(ss, sheet, row + numRows - 1, col + numCols - 1);
+        loadRangeValidations(ss, sheet, row, col, numRows, numCols);
         const out: any[][] = [];
         for (let r = 0; r < numRows; r++) {
           const rowArr: any[] = [];
           for (let c = 0; c < numCols; c++) {
-            rowArr.push(buildValidationWrapper(ss, sheet, sheet.rows[row - 1 + r]?.[col - 1 + c]?.validation));
+            const absR = row + r;
+            const absC = col + c;
+            const key = `${absR}:${absC}`;
+            const rule = sheet.validationCache.has(key)
+              ? sheet.validationCache.get(key)
+              : sheet.rows[absR - 1]?.[absC - 1]?.validation;
+            rowArr.push(buildValidationWrapper(ss, sheet, rule));
           }
           out.push(rowArr);
         }
@@ -1367,9 +1460,12 @@ export function createLiveWorkspaceServices(
         };
 
         const raw = extractRawValidation(rule);
-        if (sheet.valuesLoaded) {
-          for (let r = 0; r < numRows; r++) {
-            for (let c = 0; c < numCols; c++) ensureLocalCell(ss, sheet, row + r, col + c).validation = raw;
+        for (let r = 0; r < numRows; r++) {
+          for (let c = 0; c < numCols; c++) {
+            sheet.validationCache.set(`${row + r}:${col + c}`, raw);
+            if (sheet.valuesLoaded) {
+              ensureLocalCell(ss, sheet, row + r, col + c).validation = raw;
+            }
           }
         }
         const apiRule = toApiValidationRule(raw);
@@ -1439,6 +1535,7 @@ export function createLiveWorkspaceServices(
         const rows = rules.map((rVals, ri) => ({
           values: rVals.map((rule, ci) => {
             const raw = extractRawValidation(rule);
+            sheet.validationCache.set(`${row + ri}:${col + ci}`, raw);
             if (sheet.valuesLoaded) {
               ensureLocalCell(ss, sheet, row + ri, col + ci).validation = raw;
             }
@@ -1508,6 +1605,7 @@ export function createLiveWorkspaceServices(
               destSheet.formatsLoaded = false;
               destSheet.formatsLoadedMaxRow = 0;
               destSheet.formatsLoadedMaxCol = 0;
+              destSheet.validationCache.clear();
             }
           }
         } else if (pasteType === 'PASTE_NORMAL' || pasteType === 'PASTE_VALUES') {
@@ -1935,6 +2033,7 @@ export function createLiveWorkspaceServices(
             formatsLoaded: false,
             formatsLoadedMaxRow: 0,
             formatsLoadedMaxCol: 0,
+            validationCache: new Map<string, LiveValidationRule | null>(),
             rows: []
           };
           if (hasGridData) {
