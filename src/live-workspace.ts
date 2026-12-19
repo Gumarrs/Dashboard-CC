@@ -421,7 +421,7 @@ export function createLiveWorkspaceServices(
     numberFormat: 'General',
     validation: null
   });
-  const MAX_LOADED_SHEETS = 15;
+  const MAX_LOADED_SHEETS = 40;
   const loadedSheetLru: LiveSheetState[] = [];
 
   function touchLoadedSheet(sheet: LiveSheetState) {
@@ -492,6 +492,75 @@ export function createLiveWorkspaceServices(
     touchLoadedSheet(sheet);
   }
 
+  function applySheetGridRowData(sheet: LiveSheetState, rowData: any[] | undefined) {
+    const srcRows = Array.isArray(rowData) ? rowData : [];
+    const outRows: LiveCell[][] = [];
+    for (let r = 0; r < srcRows.length; r++) {
+      const vals: any[] = srcRows[r]?.values || [];
+      if (!vals.length) {
+        outRows.push([]);
+        continue;
+      }
+      const rowCells: LiveCell[] = new Array(vals.length);
+      let lastNonEmpty = -1;
+      for (let c = 0; c < vals.length; c++) {
+        const cellMeta = vals[c];
+        const ev = cellMeta?.effectiveValue;
+        const dispStr =
+          cellMeta?.formattedValue !== undefined && cellMeta?.formattedValue !== null
+            ? String(cellMeta.formattedValue)
+            : '';
+        let raw: any = '';
+        if (ev && typeof ev === 'object') {
+          if ('numberValue' in ev) raw = ev.numberValue;
+          else if ('stringValue' in ev) raw = ev.stringValue;
+          else if ('boolValue' in ev) raw = ev.boolValue;
+          else if ('errorValue' in ev) raw = dispStr || ev.errorValue?.message || '#ERROR!';
+        }
+        if ((raw === undefined || raw === null || raw === '') && dispStr === '') {
+          rowCells[c] = EMPTY_CELL;
+          continue;
+        }
+        let value: any = raw ?? '';
+        if (typeof raw === 'number' && isLikelyFormattedDate(raw, dispStr)) {
+          value = sheetsSerialToDate(raw);
+        }
+        const display =
+          dispStr !== ''
+            ? dispStr
+            : value instanceof Date
+            ? formatDateInJakarta(value, 'dd/MM/yyyy')
+            : String(value ?? '');
+        rowCells[c] = {
+          value,
+          display,
+          bg: '#ffffff',
+          fontColor: '#0f172a',
+          fontWeight: 'normal',
+          numberFormat: 'General',
+          validation: null
+        };
+        lastNonEmpty = c;
+      }
+      if (lastNonEmpty === -1) {
+        outRows.push([]);
+      } else {
+        rowCells.length = lastNonEmpty + 1;
+        outRows.push(rowCells);
+      }
+    }
+    while (outRows.length > 0 && outRows[outRows.length - 1].length === 0) {
+      outRows.pop();
+    }
+    sheet.rows = outRows;
+    sheet.valuesLoaded = true;
+    sheet.loaded = true;
+    sheet.formatsLoaded = false;
+    sheet.formatsLoadedMaxRow = 0;
+    sheet.formatsLoadedMaxCol = 0;
+    touchLoadedSheet(sheet);
+  }
+
   function fetchBatchSheetValues(ss: LiveSpreadsheetState, sheetsToFetch: LiveSheetState[]) {
     const paramsBase = sheetsToFetch
       .map(s => `ranges=${encodeURIComponent("'" + s.title.replace(/'/g, "''") + "'")}`)
@@ -537,9 +606,10 @@ export function createLiveWorkspaceServices(
 
     try {
       fetchBatchSheetValues(ss, batch);
-    } catch (err) {
-      if (batch.length > 1) {
-        // Retry with target sheet alone if sibling sheet failed
+    } catch (err: any) {
+      const code = err instanceof GoogleWorkspaceError ? err.statusCode : 0;
+      if (batch.length > 1 && code !== 429 && code !== 401 && code !== 403 && code !== 404) {
+        // Retry with target sheet alone only for non-quota/non-auth failures
         fetchBatchSheetValues(ss, [targetSheet]);
       } else {
         throw err;
@@ -1662,38 +1732,62 @@ export function createLiveWorkspaceServices(
   const SpreadsheetApp = {
     openById: (id: string) => {
       if (ssCache.has(id)) return wrapSpreadsheet(ssCache.get(id)!);
-      const meta = fetchGoogleJson<any>(
-        accessToken,
-        `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}` +
-          `?fields=spreadsheetId,spreadsheetUrl,properties(title,timeZone),sheets(properties(sheetId,title,hidden,gridProperties(rowCount,columnCount)),merges)`
-      );
+      let meta: any;
+      let hasGridData = false;
+      try {
+        // Single API Read request for metadata + all sheet values (cuts quota usage 3x vs metadata + 2x batchGet)
+        meta = fetchGoogleJson<any>(
+          accessToken,
+          `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}` +
+            `?includeGridData=true` +
+            `&fields=spreadsheetId,spreadsheetUrl,properties(title,timeZone),sheets(properties(sheetId,title,hidden,gridProperties(rowCount,columnCount)),merges,data(rowData(values(effectiveValue,formattedValue))))`
+        );
+        hasGridData = true;
+      } catch (err: any) {
+        const code = err instanceof GoogleWorkspaceError ? err.statusCode : 0;
+        if (code === 401 || code === 403 || code === 404 || code === 429) {
+          throw err;
+        }
+        // Fallback to metadata-only fetch for oversized workbooks or transient response errors
+        meta = fetchGoogleJson<any>(
+          accessToken,
+          `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}` +
+            `?fields=spreadsheetId,spreadsheetUrl,properties(title,timeZone),sheets(properties(sheetId,title,hidden,gridProperties(rowCount,columnCount)),merges)`
+        );
+      }
       const ssState: LiveSpreadsheetState = {
         id: meta.spreadsheetId || id,
         title: meta.properties?.title || 'Spreadsheet',
         url: meta.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${id}/edit`,
         timeZone: meta.properties?.timeZone || 'Asia/Jakarta',
         extrasLoaded: false,
-        sheets: (meta.sheets || []).map((s: any) => ({
-          sheetId: s.properties?.sheetId ?? 0,
-          title: s.properties?.title || 'Sheet1',
-          hidden: !!s.properties?.hidden,
-          maxRows: s.properties?.gridProperties?.rowCount ?? 1000,
-          maxCols: s.properties?.gridProperties?.columnCount ?? 26,
-          merges: (s.merges || []).map((m: any) => ({
-            row: (m.startRowIndex || 0) + 1,
-            col: (m.startColumnIndex || 0) + 1,
-            numRows: (m.endRowIndex || 1) - (m.startRowIndex || 0),
-            numCols: (m.endColumnIndex || 1) - (m.startColumnIndex || 0)
-          })),
-          conditionalRules: [],
-          protectedRanges: [],
-          loaded: false,
-          valuesLoaded: false,
-          formatsLoaded: false,
-          formatsLoadedMaxRow: 0,
-          formatsLoadedMaxCol: 0,
-          rows: []
-        }))
+        sheets: (meta.sheets || []).map((s: any) => {
+          const sh: LiveSheetState = {
+            sheetId: s.properties?.sheetId ?? 0,
+            title: s.properties?.title || 'Sheet1',
+            hidden: !!s.properties?.hidden,
+            maxRows: s.properties?.gridProperties?.rowCount ?? 1000,
+            maxCols: s.properties?.gridProperties?.columnCount ?? 26,
+            merges: (s.merges || []).map((m: any) => ({
+              row: (m.startRowIndex || 0) + 1,
+              col: (m.startColumnIndex || 0) + 1,
+              numRows: (m.endRowIndex || 1) - (m.startRowIndex || 0),
+              numCols: (m.endColumnIndex || 1) - (m.startColumnIndex || 0)
+            })),
+            conditionalRules: [],
+            protectedRanges: [],
+            loaded: false,
+            valuesLoaded: false,
+            formatsLoaded: false,
+            formatsLoadedMaxRow: 0,
+            formatsLoadedMaxCol: 0,
+            rows: []
+          };
+          if (hasGridData) {
+            applySheetGridRowData(sh, s.data?.[0]?.rowData);
+          }
+          return sh;
+        })
       };
       ssCache.set(id, ssState);
       return wrapSpreadsheet(ssState);

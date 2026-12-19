@@ -41,6 +41,15 @@ const ALLOWED_HOSTS = new Set([
   'api.imgur.com'
 ]);
 
+let sheetsPacedUntil = 0;
+let sheetsNextAllowedAt = 0;
+const SHEETS_RETRY_DELAYS_MS = [15000, 22000, 30000];
+const SHEETS_PACE_GAP_MS = 1050;
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
 async function handleOneReq(req) {
   try {
     let parsed;
@@ -54,30 +63,56 @@ async function handleOneReq(req) {
       return { ok: false, status: 403, contentType: 'text/plain', bodyText: 'Blocked host: ' + parsed.hostname };
     }
 
+    const method = String(req.method || 'GET').toUpperCase();
+    const isSheetsGet = parsed.hostname === 'sheets.googleapis.com' && method === 'GET';
+    const maxAttempts = isSheetsGet ? 1 + SHEETS_RETRY_DELAYS_MS.length : 1;
+
     const headers = Object.assign({}, req.headers || {});
     if (req.token) {
       headers['Authorization'] = 'Bearer ' + req.token;
     }
 
-    const init = {
-      method: req.method || 'GET',
-      headers
-    };
-    if (req.bodyBase64) {
-      init.body = Buffer.from(req.bodyBase64, 'base64');
-    } else if (typeof req.bodyText === 'string') {
-      init.body = req.bodyText;
-    }
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 110000);
-    init.signal = controller.signal;
-
     let resp;
-    try {
-      resp = await fetch(parsed.toString(), init);
-    } finally {
-      clearTimeout(timer);
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      if (isSheetsGet && Date.now() < sheetsPacedUntil) {
+        const now = Date.now();
+        const waitGap = Math.max(0, sheetsNextAllowedAt - now);
+        sheetsNextAllowedAt = Math.max(now, sheetsNextAllowedAt) + SHEETS_PACE_GAP_MS;
+        if (waitGap > 0) {
+          await sleep(waitGap);
+        }
+      }
+
+      const init = { method, headers };
+      if (req.bodyBase64) {
+        init.body = Buffer.from(req.bodyBase64, 'base64');
+      } else if (typeof req.bodyText === 'string') {
+        init.body = req.bodyText;
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 110000);
+      init.signal = controller.signal;
+
+      try {
+        resp = await fetch(parsed.toString(), init);
+      } finally {
+        clearTimeout(timer);
+      }
+
+      if (resp.status === 429 && isSheetsGet && attempt < maxAttempts - 1) {
+        const retryAfterRaw = resp.headers.get('retry-after');
+        const retryAfterSec = retryAfterRaw ? Number(retryAfterRaw) : NaN;
+        const delayMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0
+          ? Math.min(45000, Math.max(5000, Math.round(retryAfterSec * 1000)))
+          : SHEETS_RETRY_DELAYS_MS[attempt];
+        try { await resp.text(); } catch {}
+        sheetsPacedUntil = Date.now() + 65000;
+        sheetsNextAllowedAt = Date.now() + delayMs + SHEETS_PACE_GAP_MS;
+        await sleep(delayMs);
+        continue;
+      }
+      break;
     }
 
     const contentType = resp.headers.get('content-type') || 'application/octet-stream';

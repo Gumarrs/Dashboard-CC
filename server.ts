@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import express, { type Request, type Response } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,7 +22,27 @@ const WORKSPACE_SCOPES = [
 ];
 
 const SESSION_COOKIE_NAME = 'cc_ws_session';
-const FALLBACK_SESSION_SECRET = crypto.randomBytes(32);
+
+function loadOrCreateFallbackSecret(): Buffer {
+  const keyFile = path.join(os.tmpdir(), 'cc-dashboard-session-secret.bin');
+  try {
+    if (fs.existsSync(keyFile)) {
+      const existing = fs.readFileSync(keyFile);
+      if (existing.length === 32) return existing;
+    }
+  } catch {
+    // fall through to generate a new secret
+  }
+  const fresh = crypto.randomBytes(32);
+  try {
+    fs.writeFileSync(keyFile, fresh, { mode: 0o600 });
+  } catch {
+    // non-fatal; keep in memory for this process
+  }
+  return fresh;
+}
+
+const FALLBACK_SESSION_SECRET = loadOrCreateFallbackSecret();
 
 function getSessionKey(): Buffer {
   const envSecret = process.env.CC_SESSION_SECRET;
@@ -110,14 +131,22 @@ export function isTrustedCookieMutationRequest(req: Pick<Request, 'headers'>): b
 
   const originHeader = req.headers.origin;
   if (originHeader) {
-    const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
-      .split(',')[0]
-      .trim()
-      .toLowerCase();
-    if (!rawHost) return false;
+    const allowedHosts = new Set<string>();
+    const addHost = (raw?: string | string[]) => {
+      const text = Array.isArray(raw) ? raw.join(',') : String(raw || '');
+      for (const item of text.split(',')) {
+        const clean = item.trim().toLowerCase();
+        if (clean) allowedHosts.add(clean);
+      }
+    };
+    addHost(req.headers['x-forwarded-host']);
+    addHost(req.headers.host);
+    addHost(process.env.NG_ALLOWED_HOSTS);
+
+    if (!allowedHosts.size) return false;
     try {
       const originHost = new URL(String(originHeader)).host.toLowerCase();
-      if (originHost !== rawHost) return false;
+      if (!allowedHosts.has(originHost)) return false;
     } catch {
       return false;
     }

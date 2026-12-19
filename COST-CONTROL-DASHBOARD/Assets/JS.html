@@ -112,6 +112,8 @@
   var favoritesOnlyMode = false;
   var chartDays = '30';
   var mountedTools = {};
+  var toolReloadCallbacks = {};
+  var toolNeedsReloadAfterAuth = {};
 
   function getFavorites() {
     try {
@@ -479,7 +481,15 @@
       window.__CC_PENDING_ROUTE__ = null;
       navigateTo(pending);
     } else if (activeRoute && TOOL_MAP[activeRoute]) {
-      mountTool(activeRoute);
+      if (mountedTools[activeRoute] && toolNeedsReloadAfterAuth[activeRoute]) {
+        toolNeedsReloadAfterAuth[activeRoute] = false;
+        var cbs = toolReloadCallbacks[activeRoute] || [];
+        cbs.forEach(function (cb) {
+          try { cb({ type: 'load' }); } catch (e) { console.error(activeRoute, e); }
+        });
+      } else {
+        mountTool(activeRoute);
+      }
     }
   }
 
@@ -910,6 +920,7 @@
                   if (resObj.status === 401 || (payload && payload.unauthorized)) {
                     cachedAccessToken = null;
                     hasServerSession = false;
+                    toolNeedsReloadAfterAuth[toolId] = true;
                     authState.needsAuth = true;
                     authState.notice = (payload && payload.error) || 'Token Google kedaluwarsa. Silakan Sign in with Google ulang.';
                     updateAuthUI();
@@ -1163,6 +1174,7 @@
       domReadyCallbacks.forEach(function (cb) {
         try { cb.call(scopedDocument, { type: 'DOMContentLoaded' }); } catch (e) { console.error(toolId, e); }
       });
+      toolReloadCallbacks[toolId] = loadCallbacks.slice();
       loadCallbacks.forEach(function (cb) {
         try { cb.call(scopedWindow, { type: 'load' }); } catch (e) { console.error(toolId, e); }
       });
