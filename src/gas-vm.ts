@@ -864,6 +864,34 @@ export class GasSandbox {
             url: model.url
           });
           return { id: newId, name: model.name };
+        },
+        create: (resource: { name?: string; title?: string; mimeType?: string }) => {
+          const newId = 'MockCreated' + crypto.randomBytes(9).toString('hex');
+          const name = resource?.name || resource?.title || 'Untitled';
+          const mimeType = resource?.mimeType || MIME_MAP.GOOGLE_SHEETS;
+          const model = {
+            id: newId,
+            name,
+            url: `https://docs.google.com/spreadsheets/d/${newId}/edit`,
+            timeZone: 'Asia/Jakarta',
+            sheets: []
+          };
+          self.store.spreadsheets.set(newId, model);
+          self.store.files.set(newId, {
+            id: newId,
+            name,
+            mimeType,
+            parents: [],
+            modifiedTime: new Date().toISOString(),
+            trashed: false,
+            url: model.url
+          });
+          return { id: newId, name, mimeType };
+        },
+        remove: (fileId: string) => {
+          self.store.files.delete(fileId);
+          self.store.spreadsheets.delete(fileId);
+          return { ok: true };
         }
       }
     };
@@ -1041,7 +1069,8 @@ export class GasSandbox {
       'Modules/PAC.gs',
       'Modules/RMD.gs',
       'Modules/RTA.gs',
-      'Modules/ARFI.gs'
+      'Modules/ARFI.gs',
+      'Modules/EDAS.gs'
     ];
     for (const rel of orderedFiles) {
       const code = this.readGasFile(rel);
@@ -1132,6 +1161,7 @@ export class GasSandbox {
     const prevCacheService = this.context.CacheService;
     const prevPropertiesService = this.context.PropertiesService;
     const prevUrlFetchApp = this.context.UrlFetchApp;
+    const prevUtilities = this.context.Utilities;
 
     const getValidCache = (k: string): string | null => {
       const hit = uCache.get(k);
@@ -1249,6 +1279,16 @@ export class GasSandbox {
       }
     };
 
+    this.context.Utilities = {
+      ...prevUtilities,
+      sleep: (ms: number) => {
+        const clamped = Math.max(0, Math.min(2000, Number(ms) || 0));
+        if (clamped > 0) {
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, clamped);
+        }
+      }
+    };
+
     try {
       return fn(...args);
     } finally {
@@ -1259,6 +1299,7 @@ export class GasSandbox {
       this.context.CacheService = prevCacheService;
       this.context.PropertiesService = prevPropertiesService;
       this.context.UrlFetchApp = prevUrlFetchApp;
+      this.context.Utilities = prevUtilities;
     }
   }
 }

@@ -23,7 +23,9 @@ var DASHBOARD_CONFIG = {
     pacPettyCashFolderId: '16K8_7r8BsbgOkNKIP5BkfbwQzo757HsK',
     rmdSourceXlsxId: '1UAQ6Me5fH8KjErPmBmboeEAlfKvZVRT5',
     rtaSpreadsheetId: '1_xUcuuOPpNw6C8pwDQPsGrA8da_YTN5w-LglC6wrWvc',
-    carWhatsAppRecipient: '6289656676683'
+    carWhatsAppRecipient: '6289656676683',
+    edasEsbRootFolderId: '1ZemH0r-lFMJlWocXXvBABLDnGjJWB5_4',
+    edasRumusRootFolderId: '1OzM5nfO5fkpwmFVnkGPV-p0486MC7fC7'
   },
   tools: [
     {
@@ -109,6 +111,20 @@ var DASHBOARD_CONFIG = {
       sourceLabel: 'File XLSX (1UAQ6Me5...)',
       entryFunctions: ['getStart', 'getAllData', 'pasangTrigger'],
       capabilities: ['XLSX Auto-Sync', 'Cross-Month Compare', 'Diagnostic Grid']
+    },
+    {
+      id: 'edas',
+      code: 'EDAS',
+      name: 'Esb to Data Analysis Synchronize (EDAS)',
+      shortName: 'EDAS Sync',
+      category: 'ANALISIS',
+      badge: 'Analisis',
+      accent: '#06b6d4',
+      description: 'Sinkronisasi otomatis data ESB Offline & Online melalui Master Rumus ke Data Analysis.',
+      moduleFile: 'Modules/EDAS.gs',
+      sourceLabel: 'ESB Root (1ZemH0r...) + Rumus + DA',
+      entryFunctions: ['getInitialConfig', 'getDaMonths', 'getStoresForDaMonth', 'checkExistingDaData', 'checkDataAnalysisFiles', 'processStoreBatch'],
+      capabilities: ['Offline & Online Sync', 'Master Rumus Engine', 'Duplicate & Existing Check', 'Batch Parallel Worker']
     }
   ]
 };

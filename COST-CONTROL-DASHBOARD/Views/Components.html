@@ -16,6 +16,7 @@
     <div class="cc-tool-host" id="ccHost-rmd"></div>
     <div class="cc-tool-host" id="ccHost-rta"></div>
     <div class="cc-tool-host" id="ccHost-arfi"></div>
+    <div class="cc-tool-host" id="ccHost-edas"></div>
   </div>
 </section>
 
@@ -24,6 +25,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
 
 <template id="tpl-tool-car">
 <style>
@@ -6944,5 +6946,1560 @@ tbody tr:hover{background:var(--hover)}
   function showNotice(msg) { $('notice').textContent = msg; $('notice').hidden = false; }
   function showError(msg) { $('errorBox').textContent = 'Gagal: ' + msg; $('errorBox').hidden = false; $('errorBox').scrollIntoView({ block: 'nearest' }); }
   function errMsg(e) { return (e && e.message) ? e.message : String(e); }
+</script>
+</template>
+
+<template id="tpl-tool-edas">
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  .cc-tool-root {
+    background: #05080b;
+    color: #e2f1ea;
+    font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    min-height: 100%;
+    position: relative;
+    overflow-x: hidden;
+  }
+  .cc-tool-root ::selection { background: rgba(16, 185, 129, 0.3); color: #d1fae5; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: #070c10; }
+  ::-webkit-scrollbar-thumb { background: #1b2d29; border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: #285247; }
+  input[type="date"]::-webkit-calendar-picker-indicator {
+    filter: invert(0.82) sepia(0.3) saturate(2) hue-rotate(105deg);
+    cursor: pointer;
+  }
+  .mono { font-family: "JetBrains Mono", ui-monospace, monospace; }
+  .tabular { font-variant-numeric: tabular-nums; }
+  .hidden { display: none !important; }
+
+  .matrix-bg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    opacity: 0.25;
+    z-index: 0;
+  }
+  .grid-texture {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background-image:
+      linear-gradient(to right, rgba(16, 185, 129, 0.04) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(16, 185, 129, 0.04) 1px, transparent 1px);
+    background-size: 28px 28px;
+  }
+
+  @keyframes blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+  @keyframes logIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes cellPulse { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
+  .cursor-blink {
+    display: inline-block;
+    width: 8px;
+    height: 14px;
+    background: #34d399;
+    margin-left: 6px;
+    vertical-align: middle;
+    animation: blink 1s step-end infinite;
+  }
+  .log-in { animation: logIn 160ms cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+  .cell-active { animation: cellPulse 0.85s ease-in-out infinite; }
+  @media (prefers-reduced-motion: reduce) {
+    .cursor-blink, .log-in, .cell-active { animation: none !important; }
+  }
+
+  .edas-wrap {
+    position: relative;
+    z-index: 1;
+    max-width: 1152px;
+    margin: 0 auto;
+    padding: 20px 16px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  @media (min-width: 768px) { .edas-wrap { padding: 20px 24px 32px; } }
+
+  /* Header */
+  .edas-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    border-bottom: 1px solid rgba(2, 44, 34, 0.8);
+    padding-bottom: 16px;
+  }
+  .edas-title {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: #ffffff;
+  }
+  .edas-subtitle {
+    margin: 4px 0 0;
+    font-size: 12px;
+    color: rgba(52, 211, 153, 0.82);
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+  }
+  .edas-head-actions { display: flex; align-items: center; gap: 8px; }
+  .btn-ghost {
+    font-size: 12px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    background: #0b1318;
+    color: #cbd5e1;
+    border: 1px solid #1a2c31;
+    padding: 8px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+    white-space: nowrap;
+  }
+  .btn-ghost:hover { background: #101c23; }
+  .btn-refresh {
+    font-size: 12px;
+    font-weight: 500;
+    font-family: inherit;
+    background: #0b1318;
+    color: #6ee7b7;
+    border: 1px solid rgba(6, 78, 59, 0.7);
+    padding: 8px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.15s;
+    white-space: nowrap;
+  }
+  .btn-refresh:hover { background: #101c23; }
+
+  /* KPI Strip */
+  .kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border: 1px solid #162726;
+    background: rgba(7, 13, 17, 0.9);
+    backdrop-filter: blur(4px);
+    border-radius: 12px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    overflow: hidden;
+  }
+  .kpi-cell {
+    padding: 12px 16px;
+    border-bottom: 1px solid #162726;
+    border-right: 1px solid #162726;
+  }
+  .kpi-cell:nth-child(even) { border-right: 0; }
+  .kpi-cell.span-2 { grid-column: span 2 / span 2; border-right: 0; border-bottom: 0; }
+  @media (min-width: 640px) {
+    .kpi-strip { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .kpi-cell { border-bottom: 0; border-right: 1px solid #162726; }
+    .kpi-cell:nth-child(even) { border-right: 1px solid #162726; }
+    .kpi-cell.span-2 { grid-column: span 1 / span 1; border-right: 0; }
+  }
+  .kpi-lbl { font-size: 11px; color: #94a3b8; }
+  .kpi-val { font-size: 18px; font-weight: 600; color: #ffffff; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .kpi-val.emerald { color: #34d399; }
+  .kpi-val.rose { color: #fb7185; }
+  .kpi-val.cyan { color: #67e8f9; }
+  .kpi-sub { font-size: 12px; font-weight: 400; color: #94a3b8; }
+
+  /* Grid splits */
+  .main-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 20px;
+    align-items: stretch;
+  }
+  @media (min-width: 1024px) {
+    .main-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+    .col-5 { grid-column: span 5 / span 5; }
+    .col-7 { grid-column: span 7 / span 7; }
+  }
+  .stack-4 { display: flex; flex-direction: column; gap: 16px; }
+
+  /* Cards */
+  .card {
+    background: rgba(7, 13, 17, 0.95);
+    border: 1px solid #162726;
+    border-radius: 12px;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .card-title { margin: 0; font-size: 14px; font-weight: 600; color: #ffffff; }
+  .field-lbl { display: block; font-size: 12px; color: #cbd5e1; margin-bottom: 6px; }
+  .field-lbl-xs { display: block; font-size: 11px; font-family: "JetBrains Mono", ui-monospace, monospace; color: #94a3b8; margin-bottom: 4px; }
+  .inp {
+    width: 100%;
+    background: #0b1318;
+    border: 1px solid #1d3230;
+    border-radius: 8px;
+    padding: 9px 12px;
+    font-size: 12px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    color: #f1f5f9;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .inp:focus { border-color: #10b981; }
+  .inp-emerald { color: #6ee7b7; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .btn-preset {
+    font-size: 11px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    padding: 6px 4px;
+    border-radius: 6px;
+    background: #0b1318;
+    color: #cbd5e1;
+    border: 1px solid #1d3230;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .btn-preset:hover { background: #122026; }
+
+  .chk-tile {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background: #0b1318;
+    border: 1px solid #1d3230;
+    border-radius: 8px;
+    padding: 10px 8px;
+    font-size: 12px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+  .chk-tile.off:hover { border-color: rgba(16, 185, 129, 0.7); }
+  .chk-tile.on:hover { border-color: rgba(34, 211, 238, 0.7); }
+  .chk-tile input.acc-emerald { accent-color: #10b981; width: 14px; height: 14px; }
+  .chk-tile input.acc-cyan { accent-color: #22d3ee; width: 14px; height: 14px; }
+  .txt-emerald { color: #6ee7b7; }
+  .txt-cyan { color: #67e8f9; }
+  .txt-emerald-400 { color: #34d399; }
+  .txt-amber-300 { color: #fcd34d; }
+  .txt-rose-400 { color: #fb7185; }
+  .txt-slate-400 { color: #94a3b8; }
+  .txt-slate-500 { color: #64748b; }
+  .txt-slate-300 { color: #cbd5e1; }
+  .txt-slate-200 { color: #e2e8f0; }
+
+  .seg-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    padding: 4px;
+    background: #0b1318;
+    border: 1px solid #1d3230;
+    border-radius: 8px;
+  }
+  .policy-btn, .conc-btn {
+    font-size: 12px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    padding: 6px 8px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #94a3b8;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .policy-btn:hover, .conc-btn:hover { color: #ffffff; }
+  .policy-btn.active, .conc-btn.active {
+    background: rgba(16, 185, 129, 0.15);
+    color: #6ee7b7;
+    border-color: rgba(16, 185, 129, 0.4);
+  }
+  .row-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .row-gap-2 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  /* Store Panel */
+  .store-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .store-search {
+    background: #0b1318;
+    border: 1px solid #1d3230;
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    color: #e2e8f0;
+    width: 168px;
+    outline: none;
+  }
+  .store-search:focus { border-color: #10b981; }
+  .link-btn {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .link-btn.emerald { color: #34d399; font-weight: 500; }
+  .link-btn.emerald:hover { color: #6ee7b7; }
+  .link-btn.muted { color: #94a3b8; }
+  .link-btn.muted:hover { color: #e2e8f0; }
+
+  .da-period-row {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+    align-items: end;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #132223;
+  }
+  @media (min-width: 640px) {
+    .da-period-row { grid-template-columns: 4fr 5fr 3fr; }
+  }
+  .btn-reload-month {
+    width: 100%;
+    background: #0b1318;
+    color: #cbd5e1;
+    border: 1px solid #1d3230;
+    border-radius: 8px;
+    padding: 9px 12px;
+    font-size: 12px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    cursor: pointer;
+    transition: background 0.15s;
+    white-space: nowrap;
+  }
+  .btn-reload-month:hover { background: #122026; }
+
+  .store-meta { font-size: 11px; font-family: "JetBrains Mono", ui-monospace, monospace; color: #94a3b8; }
+  .store-list {
+    flex: 1;
+    background: #05090c;
+    border: 1px solid #142322;
+    border-radius: 8px;
+    padding: 12px;
+    max-height: 300px;
+    min-height: 160px;
+    overflow-y: auto;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+    align-content: start;
+    font-size: 12px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+  }
+  @media (min-width: 640px) { .store-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (min-width: 768px) { .store-list { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .store-empty { grid-column: 1 / -1; text-align: center; padding: 38px 12px; color: #64748b; }
+  .store-empty.err { color: #fb7185; }
+  .store-empty.warn { color: #fcd34d; }
+  .store-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px;
+    border-radius: 8px;
+    background: #091216;
+    border: 1px solid #162726;
+    cursor: pointer;
+    transition: border-color 0.15s;
+    min-width: 0;
+  }
+  .store-item:hover { border-color: rgba(16, 185, 129, 0.6); }
+  .store-item input { accent-color: #10b981; width: 14px; height: 14px; flex-shrink: 0; }
+  .store-item-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #e2e8f0; }
+  .tag-dup { font-size: 10px; color: #fcd34d; }
+  .tag-warn { font-size: 10px; color: #fb7185; }
+
+  .progress-track { width: 100%; background: #0d191a; border-radius: 999px; height: 6px; overflow: hidden; }
+  .progress-fill { background: #34d399; height: 100%; border-radius: 999px; width: 0%; transition: width 0.3s; }
+  .status-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    color: #94a3b8;
+  }
+  .btn-primary {
+    width: 100%;
+    background: #10b981;
+    color: #04100b;
+    font-weight: 700;
+    font-size: 14px;
+    font-family: inherit;
+    padding: 12px 16px;
+    border: 0;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .btn-primary:hover { background: #34d399; }
+  .btn-primary:disabled { background: #132120; color: #64748b; cursor: not-allowed; }
+  .btn-primary-sm {
+    padding: 10px 22px;
+    background: #10b981;
+    color: #04100b;
+    font-weight: 700;
+    font-size: 12px;
+    font-family: inherit;
+    border: 0;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .btn-primary-sm:hover { background: #34d399; }
+  .btn-cancel-sm {
+    padding: 10px 16px;
+    background: #0b1318;
+    color: #cbd5e1;
+    font-size: 12px;
+    font-family: inherit;
+    border: 1px solid #1d3230;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .btn-cancel-sm:hover { background: #132127; }
+
+  /* Conditional Panels */
+  .panel-amber {
+    background: rgba(69, 26, 3, 0.25);
+    border: 1px solid rgba(217, 119, 6, 0.5);
+    border-radius: 12px;
+    padding: 20px;
+  }
+  .panel-cyan {
+    background: rgba(8, 51, 68, 0.25);
+    border: 1px solid rgba(8, 145, 178, 0.5);
+    border-radius: 12px;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .panel-amber h2 { margin: 0; font-size: 14px; font-weight: 600; color: #fcd34d; }
+  .panel-amber p { margin: 4px 0 14px; font-size: 12px; color: rgba(254, 243, 199, 0.78); }
+  .panel-cyan h2 { margin: 0; font-size: 14px; font-weight: 600; color: #67e8f9; }
+  .panel-cyan p { margin: 4px 0 0; font-size: 12px; color: rgba(207, 250, 254, 0.78); }
+  .dup-grid { display: grid; grid-template-columns: 1fr; gap: 12px; margin-bottom: 14px; }
+  @media (min-width: 768px) { .dup-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .dup-select { border-color: rgba(245, 158, 11, 0.7); }
+
+  .existing-list {
+    max-height: 224px;
+    overflow-y: auto;
+    background: #05090c;
+    border: 1px solid #162726;
+    border-radius: 8px;
+    font-size: 12px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+  }
+  .existing-row {
+    padding: 8px 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    border-top: 1px solid #101e20;
+  }
+  .existing-row:first-child { border-top: 0; }
+  .act-chip {
+    font-size: 11px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #94a3b8;
+    cursor: pointer;
+  }
+  .act-chip:hover { color: #ffffff; }
+  .act-chip.active-replace {
+    background: rgba(16, 185, 129, 0.2);
+    color: #6ee7b7;
+    border-color: rgba(16, 185, 129, 0.5);
+  }
+  .act-chip.active-skip {
+    background: rgba(245, 158, 11, 0.2);
+    color: #fcd34d;
+    border-color: rgba(245, 158, 11, 0.5);
+  }
+  .bulk-btn-replace {
+    font-size: 11px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    padding: 6px 12px;
+    border-radius: 6px;
+    background: rgba(16, 185, 129, 0.15);
+    color: #6ee7b7;
+    border: 1px solid rgba(16, 185, 129, 0.4);
+    cursor: pointer;
+  }
+  .bulk-btn-skip {
+    font-size: 11px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    padding: 6px 12px;
+    border-radius: 6px;
+    background: rgba(245, 158, 11, 0.15);
+    color: #fcd34d;
+    border: 1px solid rgba(245, 158, 11, 0.4);
+    cursor: pointer;
+  }
+
+  /* Matrix & Chart */
+  .matrix-box {
+    overflow: auto;
+    background: #05090c;
+    border: 1px solid #142322;
+    border-radius: 8px;
+    padding: 12px;
+    min-height: 190px;
+    max-height: 260px;
+  }
+  .matrix-tbl { width: 100%; border-collapse: collapse; }
+  .matrix-tbl th { font-size: 10px; font-family: "JetBrains Mono", ui-monospace, monospace; color: #94a3b8; font-weight: 400; padding: 2px 6px 6px; text-align: center; }
+  .matrix-tbl th.first { text-align: left; color: #64748b; padding: 2px 12px 6px 0; }
+  .matrix-tbl tr { border-top: 1px solid #101c1c; }
+  .matrix-tbl tbody tr:first-child { border-top: 0; }
+  .matrix-store-cell {
+    padding: 4px 12px 4px 0;
+    font-size: 11px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    color: #cbd5e1;
+    white-space: nowrap;
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .matrix-day-cell { padding: 4px 2px; }
+  .m-pair { display: flex; gap: 2px; min-width: 20px; }
+  .m-cell { display: block; flex: 1; height: 16px; border-radius: 2px; background: #101c20; }
+  .m-cell.scan { background: rgba(6, 182, 212, 0.72); }
+  .m-cell.ok-off { background: #34d399; }
+  .m-cell.ok-on { background: #22d3ee; }
+  .m-cell.skip { background: rgba(251, 191, 36, 0.9); }
+  .m-cell.fail { background: #f43f5e; }
+
+  .chart-box {
+    flex: 1;
+    background: #05090c;
+    border: 1px solid #142322;
+    border-radius: 8px;
+    padding: 12px;
+    min-height: 190px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .chart-bars { width: 100%; display: flex; align-items: flex-end; gap: 6px; padding-top: 8px; }
+  .chart-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 18px; }
+  .chart-val { font-size: 9px; font-family: "JetBrains Mono", ui-monospace, monospace; color: #94a3b8; font-variant-numeric: tabular-nums; }
+  .chart-track { width: 100%; height: 112px; display: flex; align-items: flex-end; background: #0a1418; border-radius: 2px; overflow: hidden; }
+  .chart-fill { width: 100%; background: linear-gradient(to top, #059669, #22d3ee); transition: height 0.3s; }
+  .chart-lbl { font-size: 9px; font-family: "JetBrains Mono", ui-monospace, monospace; color: #64748b; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Terminal */
+  .terminal-card {
+    background: rgba(6, 11, 15, 0.95);
+    border: 1px solid #162726;
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .terminal-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 16px;
+    border-bottom: 1px solid #142322;
+    background: #081015;
+  }
+  .log-filter {
+    font-size: 11px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #94a3b8;
+    cursor: pointer;
+  }
+  .log-filter:hover { color: #ffffff; }
+  .log-filter.active {
+    background: rgba(16, 185, 129, 0.15);
+    color: #6ee7b7;
+    border-color: rgba(16, 185, 129, 0.35);
+  }
+  .btn-copy-log {
+    font-size: 11px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    padding: 4px 10px;
+    border-radius: 6px;
+    background: transparent;
+    color: #cbd5e1;
+    border: 1px solid #1d3230;
+    margin-left: 4px;
+    cursor: pointer;
+  }
+  .btn-copy-log:hover { color: #ffffff; }
+  .btn-clear-log {
+    font-size: 11px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    padding: 4px 10px;
+    border-radius: 6px;
+    background: transparent;
+    color: #94a3b8;
+    border: 0;
+    cursor: pointer;
+  }
+  .btn-clear-log:hover { color: #fda4af; }
+  .log-box {
+    padding: 16px;
+    font-size: 12px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    height: 240px;
+    overflow-y: auto;
+    line-height: 1.65;
+  }
+  .log-box > div + div { margin-top: 4px; }
+  .log-time { color: #475569; margin-right: 8px; }
+  .log-ok { color: #34d399; }
+  .log-skip, .log-warn { color: #fcd34d; }
+  .log-sys { color: rgba(103, 232, 249, 0.9); }
+  .log-err { color: #fb7185; }
+  .empty-center { font-size: 12px; font-family: "JetBrains Mono", ui-monospace, monospace; color: #64748b; padding: 48px 12px; text-align: center; }
+</style>
+
+<div class="cc-tool-root" data-tool-root="edas">
+  <canvas id="matrixBg" class="matrix-bg"></canvas>
+  <div class="grid-texture"></div>
+
+  <div class="edas-wrap">
+    <!-- Header -->
+    <header class="edas-header">
+      <div>
+        <h1 class="edas-title">ESB Auto-Processor &amp; Sync</h1>
+        <p class="edas-subtitle">
+          Drive ESB → Master Rumus → Data Analysis (Tahun → Bulan → Sold - Item) · <span id="engineTag">Memuat engine...</span>
+        </p>
+      </div>
+      <div class="edas-head-actions">
+        <button type="button" id="btnMatrixToggle" onclick="toggleMatrixBg()" class="btn-ghost">Matrix: ON</button>
+        <button type="button" onclick="loadConfig(true)" class="btn-refresh">Refresh Folder</button>
+      </div>
+    </header>
+
+    <!-- Live KPI Strip -->
+    <section class="kpi-strip">
+      <div class="kpi-cell">
+        <div class="kpi-lbl">Store Dipilih</div>
+        <div id="kpiStores" class="kpi-val">0</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-lbl">Operasi Selesai</div>
+        <div id="kpiOps" class="kpi-val">0 / 0</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-lbl">Berhasil</div>
+        <div id="kpiOk" class="kpi-val emerald">0</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-lbl">Skip / Fail</div>
+        <div id="kpiFail" class="kpi-val rose">0</div>
+      </div>
+      <div class="kpi-cell span-2">
+        <div class="kpi-lbl">Total Item / Rata-rata</div>
+        <div class="kpi-val cyan">
+          <span id="kpiItems">0</span> <span class="kpi-sub">· <span id="kpiAvg">0ms</span></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Split Grid -->
+    <div class="main-grid">
+      <!-- Left: Config -->
+      <div class="col-5 stack-4">
+        <section class="card">
+          <h2 class="card-title">01. Master Rumus (PIC)</h2>
+          <div>
+            <label for="masterOffline" class="field-lbl">Master Offline</label>
+            <select id="masterOffline" class="inp">
+              <option value="">Memuat...</option>
+            </select>
+          </div>
+          <div>
+            <label for="masterOnline" class="field-lbl">Master Online (Kolom A–AT)</label>
+            <select id="masterOnline" class="inp">
+              <option value="">Memuat...</option>
+            </select>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 class="card-title">02. Rentang Tanggal, Tipe &amp; Kecepatan</h2>
+
+          <div class="grid-2">
+            <div>
+              <label for="startDate" class="field-lbl">Dari Tanggal</label>
+              <input type="date" id="startDate" onchange="refreshMatrixPreview()" class="inp">
+            </div>
+            <div>
+              <label for="endDate" class="field-lbl">Sampai Tanggal</label>
+              <input type="date" id="endDate" onchange="refreshMatrixPreview()" class="inp">
+            </div>
+          </div>
+
+          <div class="grid-4">
+            <button type="button" onclick="applyDatePreset('today')" class="btn-preset">Hari Ini</button>
+            <button type="button" onclick="applyDatePreset('yesterday')" class="btn-preset">Kemarin</button>
+            <button type="button" onclick="applyDatePreset('7d')" class="btn-preset">7 Hari</button>
+            <button type="button" onclick="applyDatePreset('month')" class="btn-preset">Bulan Ini</button>
+          </div>
+
+          <div>
+            <span class="field-lbl">Tipe Tarikan</span>
+            <div class="grid-2">
+              <label class="chk-tile off">
+                <input type="checkbox" id="chkOffline" checked onchange="refreshMatrixPreview()" class="acc-emerald">
+                <span class="txt-emerald">OFFLINE</span>
+              </label>
+              <label class="chk-tile on">
+                <input type="checkbox" id="chkOnline" checked onchange="refreshMatrixPreview()" class="acc-cyan">
+                <span class="txt-cyan">ONLINE</span>
+              </label>
+            </div>
+          </div>
+
+          <div>
+            <span class="field-lbl">Jika Data Tanggal Sudah Ada</span>
+            <div class="seg-3">
+              <button type="button" data-policy="ask" onclick="setExistingPolicy('ask')" class="policy-btn active">Tanya Dulu</button>
+              <button type="button" data-policy="replace" onclick="setExistingPolicy('replace')" class="policy-btn">Replace</button>
+              <button type="button" data-policy="skip" onclick="setExistingPolicy('skip')" class="policy-btn">Abaikan</button>
+            </div>
+          </div>
+
+          <div>
+            <div class="row-between" style="margin-bottom:6px;">
+              <span class="field-lbl" style="margin-bottom:0;">Mode Paralel Store</span>
+              <span id="concurrencyLabel" class="mono txt-emerald-400" style="font-size:11px;">2 Worker (Aman)</span>
+            </div>
+            <div class="seg-3">
+              <button type="button" data-conc="1" onclick="setConcurrency(1)" class="conc-btn">1x Safe</button>
+              <button type="button" data-conc="2" onclick="setConcurrency(2)" class="conc-btn active">2x Turbo</button>
+              <button type="button" data-conc="3" onclick="setConcurrency(3)" class="conc-btn">3x Hyper</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right: Dynamic DA Period + Store Selector -->
+      <section class="col-7 card">
+        <div class="store-head">
+          <div class="row-gap-2" style="font-size:14px;">
+            <h2 class="card-title">03. Pilih Store (Sesuai Bulan DA)</h2>
+            <span style="color:#475569;" aria-hidden="true">·</span>
+            <span id="selectedBadge" class="mono txt-emerald-400" style="font-size:12px;">0 dipilih</span>
+          </div>
+          <div class="row-gap-2">
+            <input type="text" id="searchStore" oninput="filterStores()" placeholder="Cari store..." class="store-search">
+            <button type="button" onclick="toggleAllStores(true)" class="link-btn emerald">Semua</button>
+            <span style="color:#334155;">|</span>
+            <button type="button" onclick="toggleAllStores(false)" class="link-btn muted">Reset</button>
+          </div>
+        </div>
+
+        <div class="da-period-row">
+          <div>
+            <label for="daYearSelect" class="field-lbl-xs">Tahun DA</label>
+            <select id="daYearSelect" onchange="onDaYearChange()" class="inp inp-emerald">
+              <option value="">Memuat tahun...</option>
+            </select>
+          </div>
+          <div>
+            <label for="daMonthSelect" class="field-lbl-xs">Bulan DA</label>
+            <select id="daMonthSelect" onchange="onDaMonthChange()" class="inp inp-emerald">
+              <option value="">Menunggu tahun...</option>
+            </select>
+          </div>
+          <div>
+            <button type="button" onclick="onDaMonthChange()" class="btn-reload-month">Muat Ulang</button>
+          </div>
+        </div>
+
+        <div id="storeFolderMeta" class="store-meta">Menunggu pilihan Tahun &amp; Bulan Data Analysis...</div>
+
+        <div id="storeList" class="store-list">
+          <span class="store-empty">Pilih Tahun &amp; Bulan DA untuk memuat daftar store...</span>
+        </div>
+
+        <div style="margin-top:4px; display:flex; flex-direction:column; gap:10px;">
+          <div class="progress-track">
+            <div id="progressBar" class="progress-fill"></div>
+          </div>
+          <div class="status-line">
+            <span id="statusText">Siap menerima instruksi.</span>
+            <span id="elapsedText" class="tabular">0.0s</span>
+          </div>
+          <button id="btnCheck" onclick="checkDuplicatesAndPrepare()" class="btn-primary">
+            Cek File &amp; Tarik Data
+          </button>
+        </div>
+      </section>
+    </div>
+
+    <!-- Panel Resolusi Duplikat Manual -->
+    <section id="duplicatePanel" class="panel-amber hidden">
+      <h2>Perlu Konfirmasi File Duplikat</h2>
+      <p>Ditemukan lebih dari 1 file Data Analysis untuk store berikut di bulan ini. Pilih file yang akan digunakan:</p>
+      <div id="duplicateList" class="dup-grid"></div>
+      <button type="button" onclick="continueAfterDuplicates()" class="btn-primary-sm">Lanjutkan Pengecekan Data</button>
+    </section>
+
+    <!-- Panel Konfirmasi Data Sudah Ada (Replace / Abaikan) -->
+    <section id="existingDataPanel" class="panel-cyan hidden">
+      <div class="row-between">
+        <div>
+          <h2>Data Tanggal Sudah Ada di Data Analysis</h2>
+          <p>Pilih <strong style="color:#fff;">Replace</strong> untuk menimpa kolom atau <strong style="color:#fff;">Abaikan</strong> untuk melewati data yang sudah terisi.</p>
+        </div>
+        <div class="row-gap-2">
+          <button type="button" onclick="setAllExistingActions('replace')" class="bulk-btn-replace">Replace Semua</button>
+          <button type="button" onclick="setAllExistingActions('skip')" class="bulk-btn-skip">Abaikan Semua</button>
+        </div>
+      </div>
+      <div id="existingDataList" class="existing-list"></div>
+      <div class="row-gap-2">
+        <button type="button" onclick="confirmExistingAndRun()" class="btn-primary-sm">Lanjutkan Proses Sekarang</button>
+        <button type="button" onclick="cancelExistingPanel()" class="btn-cancel-sm">Batal</button>
+      </div>
+    </section>
+
+    <!-- Matrix Sync Grid & Throughput Chart -->
+    <div class="main-grid">
+      <section class="col-7 card">
+        <div class="row-between">
+          <div>
+            <h2 class="card-title">Matriks Sinkronisasi (Store × Tanggal)</h2>
+            <p class="mono txt-slate-400" style="margin:2px 0 0; font-size:11px;">Kiri: OFFLINE · Kanan: ONLINE · Hijau: OK · Kuning/Merah: Skip/Fail</p>
+          </div>
+          <span id="matrixDims" class="mono txt-emerald-400 tabular" style="font-size:11px;">0 × 0</span>
+        </div>
+        <div id="matrixGridWrap" class="matrix-box">
+          <div class="empty-center">Pilih store dan tanggal untuk menampilkan matriks sinkronisasi.</div>
+        </div>
+      </section>
+
+      <section class="col-5 card">
+        <div class="row-between">
+          <div>
+            <h2 class="card-title">Grafik Latensi &amp; Throughput</h2>
+            <p class="mono txt-slate-400" style="margin:2px 0 0; font-size:11px;">Durasi eksekusi riil per batch store (ms)</p>
+          </div>
+          <span id="chartTotalLabel" class="mono txt-cyan tabular" style="font-size:11px;">0 batch</span>
+        </div>
+        <div id="chartWrap" class="chart-box">
+          <span class="mono txt-slate-500" style="font-size:12px; text-align:center;">Grafik akan terisi otomatis saat proses berjalan.</span>
+        </div>
+      </section>
+    </div>
+
+    <!-- Animated Terminal Console -->
+    <section class="terminal-card">
+      <div class="terminal-head">
+        <div class="row-gap-2 mono" style="font-size:12px;">
+          <span class="txt-emerald-400" style="font-weight:600;">Terminal Output</span>
+          <span style="color:#475569;" aria-hidden="true">·</span>
+          <span id="logCounter" class="txt-slate-400 tabular">0 baris</span>
+        </div>
+        <div class="row-gap-2">
+          <button type="button" data-filter="ALL" onclick="setLogFilter('ALL')" class="log-filter active">All</button>
+          <button type="button" data-filter="OK" onclick="setLogFilter('OK')" class="log-filter">OK</button>
+          <button type="button" data-filter="FAIL" onclick="setLogFilter('FAIL')" class="log-filter">Skip/Fail</button>
+          <button type="button" onclick="copyLogs()" class="btn-copy-log">Copy</button>
+          <button type="button" onclick="clearLogs()" class="btn-clear-log">Clear</button>
+        </div>
+      </div>
+      <div id="logBox" class="log-box">
+        <div class="log-ok" style="opacity:0.9;">[SYS] Console ESB Auto-Processor siap.<span class="cursor-blink"></span></div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script type="text/plain" data-cc-script="edas">
+  // ---- STATE ----
+  let daYears = [];
+  let daMonths = [];
+  let daStores = [];
+  let daStoreMap = {};
+  let storeFolderIds = {};
+  let pendingStores = [];
+  let selectedDates = [];
+  let selectedTipes = [];
+  let resolvedDaMap = {};
+  let existingItems = [];
+  let skipTasksByStore = {};
+  let existingPolicy = 'ask';
+  let offMasterId = '';
+  let onMasterId = '';
+  let concurrency = 2;
+  let matrixState = {};
+  let batchMetrics = [];
+  let allLogs = [];
+  let logFilter = 'ALL';
+  let matrixAnimRunning = true;
+  let timerInterval = null;
+
+  // ---- MATRIX RAIN ----
+  (function initMatrixRain() {
+    const canvas = document.getElementById('matrixBg');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const chars = '01アイウエオカキクケコESB$#@+=';
+    let width = 0, height = 0, cols = 0, drops = [];
+
+    function resize() {
+      width = canvas.width = canvas.clientWidth || window.innerWidth;
+      height = canvas.height = canvas.clientHeight || window.innerHeight;
+      cols = Math.max(1, Math.floor(width / 22));
+      drops = Array.from({ length: cols }, () => Math.random() * -40);
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    if (reduced) {
+      matrixAnimRunning = false;
+      document.getElementById('btnMatrixToggle').textContent = 'Matrix: OFF';
+      return;
+    }
+
+    setInterval(() => {
+      if (!matrixAnimRunning) return;
+      ctx.fillStyle = 'rgba(5, 8, 11, 0.14)';
+      ctx.fillRect(0, 0, width, height);
+      ctx.font = '13px "JetBrains Mono", monospace';
+      for (let i = 0; i < cols; i++) {
+        const text = chars[Math.floor(Math.random() * chars.length)];
+        ctx.fillStyle = Math.random() > 0.94 ? '#6ee7b7' : 'rgba(16, 185, 129, 0.52)';
+        ctx.fillText(text, i * 22, drops[i] * 20);
+        if (drops[i] * 20 > height && Math.random() > 0.975) drops[i] = 0;
+        drops[i] += 0.65;
+      }
+    }, 65);
+  })();
+
+  function toggleMatrixBg() {
+    matrixAnimRunning = !matrixAnimRunning;
+    document.getElementById('matrixBg').style.opacity = matrixAnimRunning ? '0.25' : '0';
+    document.getElementById('btnMatrixToggle').textContent = matrixAnimRunning ? 'Matrix: ON' : 'Matrix: OFF';
+  }
+
+  // ---- INIT ----
+  window.onload = () => {
+    applyDatePreset('today');
+    loadConfig(false);
+  };
+
+  function formatIso(d) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function applyDatePreset(preset) {
+    const now = new Date();
+    let start = new Date(now);
+    let end = new Date(now);
+    if (preset === 'yesterday') {
+      start.setDate(now.getDate() - 1);
+      end.setDate(now.getDate() - 1);
+    } else if (preset === '7d') {
+      start.setDate(now.getDate() - 6);
+    } else if (preset === 'month') {
+      start = new Date(now.getFullYear(), now.getMonth(), 1);
+    }
+    document.getElementById('startDate').value = formatIso(start);
+    document.getElementById('endDate').value = formatIso(end);
+    refreshMatrixPreview();
+  }
+
+  function setExistingPolicy(policy) {
+    existingPolicy = policy;
+    document.querySelectorAll('.policy-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.policy === policy);
+    });
+  }
+
+  function setConcurrency(n) {
+    concurrency = n;
+    const labels = { 1: '1 Worker (Serial)', 2: '2 Worker (Aman)', 3: '3 Worker (Maks)' };
+    document.getElementById('concurrencyLabel').textContent = labels[n];
+    document.querySelectorAll('.conc-btn').forEach(btn => {
+      btn.classList.toggle('active', Number(btn.dataset.conc) === n);
+    });
+  }
+
+  function loadConfig(forceRefresh) {
+    document.getElementById('storeList').innerHTML = '<span class="store-empty">Memuat daftar tahun &amp; master...</span>';
+    appendLog(forceRefresh ? '[SYS] Refresh indeks folder Drive...' : '[SYS] Memuat konfigurasi awal...', 'SYS');
+    google.script.run
+      .withSuccessHandler(data => {
+        storeFolderIds = data.storeFolderIds || {};
+        daYears = data.daYears || [];
+        document.getElementById('engineTag').textContent = data.sheetsApiEnabled
+          ? 'Sheets API v4 Aktif'
+          : 'SpreadsheetApp + Scoped Lock';
+
+        const offSel = document.getElementById('masterOffline');
+        offSel.innerHTML = data.offlineMasters.length
+          ? data.offlineMasters.map(f => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)}</option>`).join('')
+          : '<option value="">Tidak ada file di folder offline</option>';
+
+        const onSel = document.getElementById('masterOnline');
+        onSel.innerHTML = data.onlineMasters.length
+          ? data.onlineMasters.map(f => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)}</option>`).join('')
+          : '<option value="">Tidak ada file di folder online</option>';
+
+        const ySel = document.getElementById('daYearSelect');
+        if (!daYears.length) {
+          ySel.innerHTML = '<option value="">Tidak ada folder tahun</option>';
+          document.getElementById('storeList').innerHTML = '<span class="store-empty err">Folder tahun tidak ditemukan di Root DA.</span>';
+          return;
+        }
+        ySel.innerHTML = daYears.map(y => `<option value="${escapeHtml(y.id)}">${escapeHtml(y.name)}</option>`).join('');
+        const currentYear = new Date().getFullYear();
+        const defaultYear = daYears.find(y => y.year === currentYear) || daYears[0];
+        ySel.value = defaultYear.id;
+        onDaYearChange();
+      })
+      .withFailureHandler(err => {
+        appendLog(`[ERROR] Gagal memuat config: ${err.message}`, 'ERROR');
+      })
+      .getInitialConfig(forceRefresh);
+  }
+
+  function populateDaMonthsSelect(months) {
+    const mSel = document.getElementById('daMonthSelect');
+    daMonths = Array.isArray(months) ? months : [];
+    if (!daMonths.length) {
+      mSel.innerHTML = '<option value="">Folder bulan kosong</option>';
+      document.getElementById('storeFolderMeta').textContent = 'Belum ada folder bulan di dalam tahun yang dipilih.';
+      document.getElementById('storeList').innerHTML = '<span class="store-empty warn">Belum ada folder bulan di tahun ini.</span>';
+      return;
+    }
+    mSel.innerHTML = daMonths.map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`).join('');
+    const currentMonthIdx = new Date().getMonth();
+    const preferred = daMonths.find(m => m.monthIndex === currentMonthIdx) || daMonths[daMonths.length - 1];
+    mSel.value = preferred.id;
+    onDaMonthChange();
+  }
+
+  function onDaYearChange() {
+    const yearId = document.getElementById('daYearSelect').value;
+    const mSel = document.getElementById('daMonthSelect');
+    if (!yearId) {
+      mSel.innerHTML = '<option value="">Pilih tahun...</option>';
+      return;
+    }
+
+    // Gunakan daftar bulan hasil preload dari getInitialConfig (instan, tidak stuck)
+    const yearObj = daYears.find(y => y.id === yearId);
+    if (yearObj && Array.isArray(yearObj.months) && yearObj.months.length > 0) {
+      populateDaMonthsSelect(yearObj.months);
+      return;
+    }
+
+    // Fallback bila belum ter-preload
+    mSel.innerHTML = '<option value="">Memuat bulan...</option>';
+    document.getElementById('storeList').innerHTML = '<span class="store-empty">Memuat folder bulan DA...</span>';
+
+    google.script.run
+      .withSuccessHandler(res => {
+        if (!res || res.ok === false) {
+          const msg = (res && res.message) ? res.message : 'Gagal membaca folder bulan.';
+          mSel.innerHTML = '<option value="">Gagal memuat bulan</option>';
+          document.getElementById('storeFolderMeta').textContent = msg;
+          document.getElementById('storeList').innerHTML = `<span class="store-empty err">${escapeHtml(msg)}</span>`;
+          appendLog(`[ERROR] ${msg}`, 'ERROR');
+          return;
+        }
+        populateDaMonthsSelect(res.months || []);
+      })
+      .withFailureHandler(err => {
+        const msg = err && err.message ? err.message : String(err);
+        mSel.innerHTML = '<option value="">Error (cek deploy)</option>';
+        document.getElementById('storeFolderMeta').textContent = 'Pastikan modul EDAS terbaru sudah dimuat.';
+        document.getElementById('storeList').innerHTML = `<span class="store-empty err">Gagal memuat bulan: ${escapeHtml(msg)}</span>`;
+        appendLog(`[ERROR] Gagal memuat bulan DA: ${msg}`, 'ERROR');
+      })
+      .getDaMonths(yearId);
+  }
+
+  function onDaMonthChange() {
+    const monthId = document.getElementById('daMonthSelect').value;
+    const yearLabel = document.getElementById('daYearSelect').selectedOptions[0]?.textContent || '';
+    const monthLabel = document.getElementById('daMonthSelect').selectedOptions[0]?.textContent || '';
+    if (!monthId) return;
+    document.getElementById('storeFolderMeta').textContent = `Memuat daftar store di ${yearLabel} / ${monthLabel}...`;
+    document.getElementById('storeList').innerHTML = '<span class="store-empty">Memuat store di bulan DA terpilih...</span>';
+
+    google.script.run
+      .withSuccessHandler(res => {
+        if (!res || res.ok === false) {
+          const msg = (res && res.message) ? res.message : 'Gagal membaca isi folder bulan.';
+          document.getElementById('storeFolderMeta').textContent = msg;
+          document.getElementById('storeList').innerHTML = `<span class="store-empty err">${escapeHtml(msg)}</span>`;
+          appendLog(`[ERROR] ${msg}`, 'ERROR');
+          return;
+        }
+        daStores = res.stores || [];
+        daStoreMap = {};
+        daStores.forEach(s => { daStoreMap[s.storeName] = s; });
+        document.getElementById('storeFolderMeta').textContent = `Folder DA aktif: ${yearLabel} / ${monthLabel} · ${daStores.length} store tersedia`;
+        renderStores(daStores);
+        appendLog(`[SYS] Store dimuat dari DA ${yearLabel} / ${monthLabel}: ${daStores.length} store.`, 'SYS');
+      })
+      .withFailureHandler(err => {
+        const msg = err && err.message ? err.message : String(err);
+        document.getElementById('storeFolderMeta').textContent = 'Gagal memuat store.';
+        document.getElementById('storeList').innerHTML = `<span class="store-empty err">Error: ${escapeHtml(msg)}</span>`;
+        appendLog(`[ERROR] Gagal memuat store bulan DA: ${msg}`, 'ERROR');
+      })
+      .getStoresForDaMonth(monthId);
+  }
+
+  function renderStores(stores) {
+    const container = document.getElementById('storeList');
+    if (!stores.length) {
+      container.innerHTML = '<span class="store-empty">Belum ada file Google Sheets store di bulan ini.</span>';
+      updateSelectedBadge();
+      return;
+    }
+    container.innerHTML = stores.map(s => {
+      const dupTag = s.files.length > 1 ? `<span class="tag-dup"> (${s.files.length} file)</span>` : '';
+      const warnTag = !s.matchedEsb ? `<span class="tag-warn"> · ESB?</span>` : '';
+      return `
+        <label class="store-item" data-name="${escapeHtml(s.storeName.toLowerCase())}">
+          <input type="checkbox" class="store-chk" value="${escapeHtml(s.storeName)}" onchange="updateSelectedBadge()">
+          <span class="store-item-lbl">${escapeHtml(s.storeName)}${dupTag}${warnTag}</span>
+        </label>
+      `;
+    }).join('');
+    updateSelectedBadge();
+  }
+
+  function updateSelectedBadge() {
+    const count = document.querySelectorAll('.store-chk:checked').length;
+    document.getElementById('selectedBadge').textContent = `${count} dipilih`;
+    document.getElementById('kpiStores').textContent = count;
+    refreshMatrixPreview();
+  }
+
+  function filterStores() {
+    const q = document.getElementById('searchStore').value.toLowerCase();
+    document.querySelectorAll('.store-item').forEach(el => {
+      el.style.display = el.dataset.name.includes(q) ? 'flex' : 'none';
+    });
+  }
+
+  function toggleAllStores(state) {
+    document.querySelectorAll('.store-item').forEach(el => {
+      if (el.style.display !== 'none') el.querySelector('.store-chk').checked = state;
+    });
+    updateSelectedBadge();
+  }
+
+  function getDatesInRange(start, end) {
+    const dates = [];
+    if (!start || !end) return dates;
+    const curr = new Date(start + 'T00:00:00');
+    const last = new Date(end + 'T00:00:00');
+    while (curr <= last && dates.length < 31) {
+      dates.push(formatIso(curr));
+      curr.setDate(curr.getDate() + 1);
+    }
+    return dates;
+  }
+
+  function getSelectedStores() {
+    return Array.from(document.querySelectorAll('.store-chk:checked')).map(c => c.value);
+  }
+
+  function getSelectedTipes() {
+    const arr = [];
+    if (document.getElementById('chkOffline').checked) arr.push('OFFLINE');
+    if (document.getElementById('chkOnline').checked) arr.push('ONLINE');
+    return arr;
+  }
+
+  function refreshMatrixPreview() {
+    renderMatrixGrid(getSelectedStores(), getDatesInRange(document.getElementById('startDate').value, document.getElementById('endDate').value), getSelectedTipes());
+  }
+
+  function renderMatrixGrid(stores, dates, tipes) {
+    const wrap = document.getElementById('matrixGridWrap');
+    document.getElementById('matrixDims').textContent = `${stores.length} × ${dates.length}`;
+    if (!stores.length || !dates.length || !tipes.length) {
+      wrap.innerHTML = '<div class="empty-center">Pilih store dan tanggal untuk menampilkan matriks sinkronisasi.</div>';
+      return;
+    }
+    const headerCols = dates.map(d => `<th>${escapeHtml(d.slice(8))}</th>`).join('');
+    const rowsHtml = stores.map(store => {
+      const cells = dates.map(d => {
+        const inner = tipes.map(t => {
+          const st = matrixState[`${store}|${d}|${t}`] || 'IDLE';
+          let cls = 'm-cell';
+          if (st === 'SCAN') cls += ' scan cell-active';
+          else if (st === 'OK') cls += (t === 'OFFLINE' ? ' ok-off' : ' ok-on');
+          else if (st === 'SKIP') cls += ' skip';
+          else if (st === 'FAIL' || st === 'ERROR') cls += ' fail';
+          return `<span class="${cls}" title="${escapeHtml(store)} · ${escapeHtml(d)} · ${escapeHtml(t)}: ${escapeHtml(st)}"></span>`;
+        }).join('');
+        return `<td class="matrix-day-cell"><div class="m-pair">${inner}</div></td>`;
+      }).join('');
+      return `<tr><td class="matrix-store-cell">${escapeHtml(store)}</td>${cells}</tr>`;
+    }).join('');
+    wrap.innerHTML = `<table class="matrix-tbl"><thead><tr><th class="first">Store</th>${headerCols}</tr></thead><tbody>${rowsHtml}</tbody></table>`;
+  }
+
+  function renderChart() {
+    const wrap = document.getElementById('chartWrap');
+    document.getElementById('chartTotalLabel').textContent = `${batchMetrics.length} batch`;
+    if (!batchMetrics.length) {
+      wrap.innerHTML = '<span class="mono txt-slate-500" style="font-size:12px; text-align:center;">Grafik akan terisi otomatis saat proses berjalan.</span>';
+      return;
+    }
+    const maxMs = Math.max(...batchMetrics.map(m => m.totalMs || 1), 100);
+    const bars = batchMetrics.slice(-14).map(m => {
+      const pct = Math.max(8, Math.round((m.totalMs / maxMs) * 100));
+      const label = m.storeName.replace(/^\d+\.\s*/, '').slice(0, 6);
+      return `
+        <div class="chart-col" title="${escapeHtml(m.storeName)}: ${m.totalMs}ms (${m.itemsTotal} item)">
+          <span class="chart-val">${(m.totalMs / 1000).toFixed(1)}s</span>
+          <div class="chart-track">
+            <div class="chart-fill" style="height: ${pct}%"></div>
+          </div>
+          <span class="chart-lbl">${escapeHtml(label)}</span>
+        </div>
+      `;
+    }).join('');
+    wrap.innerHTML = `<div class="chart-bars">${bars}</div>`;
+  }
+
+  // ---- PRE-CHECK FLOW (DUPLIKAT + DATA SUDAH ADA) ----
+  function checkDuplicatesAndPrepare() {
+    const start = document.getElementById('startDate').value;
+    const end = document.getElementById('endDate').value;
+    const doOffline = document.getElementById('chkOffline').checked;
+    const doOnline = document.getElementById('chkOnline').checked;
+    offMasterId = document.getElementById('masterOffline').value;
+    onMasterId = document.getElementById('masterOnline').value;
+    const selectedStores = getSelectedStores();
+
+    if (!start || !end || selectedStores.length === 0 || (!doOffline && !doOnline)) {
+      appendLog('[WARN] Pilih rentang tanggal, tipe tarikan, dan minimal 1 store.', 'WARN');
+      return;
+    }
+    if ((doOffline && !offMasterId) || (doOnline && !onMasterId)) {
+      appendLog('[WARN] Pilih file Master Rumus sesuai tipe tarikan.', 'WARN');
+      return;
+    }
+
+    selectedDates = getDatesInRange(start, end);
+    selectedTipes = getSelectedTipes();
+    pendingStores = selectedStores;
+    resolvedDaMap = {};
+    skipTasksByStore = {};
+    document.getElementById('duplicatePanel').classList.add('hidden');
+    document.getElementById('existingDataPanel').classList.add('hidden');
+
+    const duplicates = [];
+    selectedStores.forEach(store => {
+      const meta = daStoreMap[store];
+      const files = meta ? meta.files : [];
+      if (files.length === 1) {
+        resolvedDaMap[store] = files[0].id;
+      } else if (files.length > 1) {
+        duplicates.push({ store, matches: files });
+      } else {
+        resolvedDaMap[store] = null;
+      }
+    });
+
+    if (duplicates.length > 0) {
+      appendLog(`[WARN] Ditemukan ${duplicates.length} store dengan file DA duplikat. Pilih file manual.`, 'WARN');
+      document.getElementById('duplicateList').innerHTML = duplicates.map(d => `
+        <div>
+          <label class="field-lbl mono">${escapeHtml(d.store)}</label>
+          <select class="inp dup-select" data-store="${escapeHtml(d.store)}">
+            ${d.matches.map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`).join('')}
+          </select>
+        </div>
+      `).join('');
+      document.getElementById('duplicatePanel').classList.remove('hidden');
+    } else {
+      continueAfterDuplicates();
+    }
+  }
+
+  function continueAfterDuplicates() {
+    document.querySelectorAll('.dup-select').forEach(sel => {
+      resolvedDaMap[sel.dataset.store] = sel.value;
+    });
+    document.getElementById('duplicatePanel').classList.add('hidden');
+
+    if (existingPolicy === 'replace') {
+      skipTasksByStore = {};
+      executeQueue();
+      return;
+    }
+
+    const targets = pendingStores
+      .filter(s => !!resolvedDaMap[s])
+      .map(s => ({ storeName: s, daFileId: resolvedDaMap[s] }));
+
+    const btn = document.getElementById('btnCheck');
+    btn.disabled = true;
+    btn.textContent = 'Mengecek data tanggal yang sudah terisi...';
+    appendLog(`[SYS] Mengecek kolom 'Sold - Item' existing untuk ${targets.length} store...`, 'SYS');
+
+    google.script.run
+      .withSuccessHandler(res => {
+        btn.disabled = false;
+        btn.textContent = 'Cek File & Tarik Data';
+        const list = (res && res.existing) ? res.existing : [];
+
+        if (!list.length) {
+          appendLog('[SYS] Tidak ada data tanggal bentrok. Melanjutkan eksekusi...', 'SYS');
+          executeQueue();
+          return;
+        }
+
+        if (existingPolicy === 'skip') {
+          skipTasksByStore = {};
+          list.forEach(item => {
+            if (!skipTasksByStore[item.storeName]) skipTasksByStore[item.storeName] = [];
+            skipTasksByStore[item.storeName].push(`${item.dateStr}|${item.tipe}`);
+          });
+          appendLog(`[WARN] Mode Abaikan: ${list.length} slot yang sudah terisi akan dilewati otomatis.`, 'WARN');
+          executeQueue();
+          return;
+        }
+
+        // Mode: Tanya Dulu
+        existingItems = list.map((item, idx) => ({ ...item, idx, action: 'skip' }));
+        renderExistingDataPanel();
+        document.getElementById('existingDataPanel').classList.remove('hidden');
+        appendLog(`[WARN] Ditemukan ${existingItems.length} slot tanggal yang sudah berisi data. Menunggu pilihan Replace/Abaikan.`, 'WARN');
+      })
+      .withFailureHandler(err => {
+        btn.disabled = false;
+        btn.textContent = 'Cek File & Tarik Data';
+        appendLog(`[ERROR] Gagal cek data existing: ${err.message}`, 'ERROR');
+      })
+      .checkExistingDaData(targets, selectedDates, selectedTipes);
+  }
+
+  function renderExistingDataPanel() {
+    const box = document.getElementById('existingDataList');
+    box.innerHTML = existingItems.map((item, i) => `
+      <div class="existing-row">
+        <div style="min-width:0;">
+          <span style="color:#fff; font-weight:500;">${escapeHtml(item.storeName)}</span>
+          <span style="color:#475569; margin:0 6px;">·</span>
+          <span class="txt-slate-300">${escapeHtml(item.day)} ${escapeHtml(item.bulanName)}</span>
+          <span style="color:#475569; margin:0 6px;">·</span>
+          <span class="${item.tipe === 'OFFLINE' ? 'txt-emerald' : 'txt-cyan'}">${escapeHtml(item.tipe)}</span>
+          <span class="txt-slate-500" style="margin-left:6px;">(Kol ${escapeHtml(item.colLetter)}, ${escapeHtml(item.nonEmptyCount)} baris)</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:4px;">
+          <button type="button" onclick="setExistingItemAction(${i}, 'replace')" class="act-chip ${item.action === 'replace' ? 'active-replace' : ''}">Replace</button>
+          <button type="button" onclick="setExistingItemAction(${i}, 'skip')" class="act-chip ${item.action === 'skip' ? 'active-skip' : ''}">Abaikan</button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function setExistingItemAction(idx, action) {
+    if (existingItems[idx]) existingItems[idx].action = action;
+    renderExistingDataPanel();
+  }
+
+  function setAllExistingActions(action) {
+    existingItems.forEach(item => { item.action = action; });
+    renderExistingDataPanel();
+  }
+
+  function cancelExistingPanel() {
+    document.getElementById('existingDataPanel').classList.add('hidden');
+    appendLog('[SYS] Proses dibatalkan oleh pengguna.', 'SYS');
+  }
+
+  function confirmExistingAndRun() {
+    skipTasksByStore = {};
+    existingItems.forEach(item => {
+      if (item.action === 'skip') {
+        if (!skipTasksByStore[item.storeName]) skipTasksByStore[item.storeName] = [];
+        skipTasksByStore[item.storeName].push(`${item.dateStr}|${item.tipe}`);
+      }
+    });
+    document.getElementById('existingDataPanel').classList.add('hidden');
+    executeQueue();
+  }
+
+  async function executeQueue() {
+    matrixState = {};
+    batchMetrics = [];
+    let totalOk = 0, totalFail = 0, totalItems = 0, doneStores = 0, totalMsSum = 0;
+    const totalStores = pendingStores.length;
+    const totalOps = totalStores * selectedDates.length * selectedTipes.length;
+
+    document.getElementById('btnCheck').disabled = true;
+    document.getElementById('kpiOps').textContent = `0 / ${totalOps}`;
+    document.getElementById('kpiOk').textContent = '0';
+    document.getElementById('kpiFail').textContent = '0';
+    document.getElementById('kpiItems').textContent = '0';
+    document.getElementById('kpiAvg').textContent = '0ms';
+    document.getElementById('progressBar').style.width = '0%';
+    renderMatrixGrid(pendingStores, selectedDates, selectedTipes);
+    renderChart();
+
+    const startedAt = Date.now();
+    clearInterval(timerInterval);
+    timerInterval = setInterval(() => {
+      document.getElementById('elapsedText').textContent = ((Date.now() - startedAt) / 1000).toFixed(1) + 's';
+    }, 120);
+
+    appendLog(`[SYS] Menjalankan ${totalStores} store dengan ${concurrency} worker paralel...`, 'SYS');
+    document.getElementById('statusText').textContent = `Memproses ${totalStores} store (${concurrency}x paralel)...`;
+
+    let cursor = 0;
+    async function worker() {
+      while (cursor < pendingStores.length) {
+        const storeName = pendingStores[cursor++];
+        const daFileId = resolvedDaMap[storeName];
+        const meta = daStoreMap[storeName];
+
+        selectedDates.forEach(d => selectedTipes.forEach(t => {
+          matrixState[`${storeName}|${d}|${t}`] = 'SCAN';
+        }));
+        renderMatrixGrid(pendingStores, selectedDates, selectedTipes);
+
+        if (!daFileId) {
+          doneStores++;
+          totalFail += selectedDates.length * selectedTipes.length;
+          selectedDates.forEach(d => selectedTipes.forEach(t => {
+            matrixState[`${storeName}|${d}|${t}`] = 'SKIP';
+          }));
+          appendLog(`[SKIP] File Data Analysis tidak ditemukan untuk store: ${storeName}`, 'SKIP');
+        } else {
+          const res = await runStoreBatch({
+            storeName,
+            daFileId,
+            storeFolderId: (meta && meta.esbFolderId) || storeFolderIds[storeName] || '',
+            dates: selectedDates,
+            tipes: selectedTipes,
+            offMasterId,
+            onMasterId,
+            skipTasks: skipTasksByStore[storeName] || []
+          });
+
+          doneStores++;
+          totalOk += res.okCount || 0;
+          totalFail += res.failCount || 0;
+          totalItems += res.itemsTotal || 0;
+          if (res.totalMs) {
+            totalMsSum += res.totalMs;
+            batchMetrics.push({ storeName, totalMs: res.totalMs, itemsTotal: res.itemsTotal || 0 });
+            renderChart();
+          }
+
+          (res.logs || []).forEach(l => {
+            const st = l.status || (l.success ? 'OK' : 'FAIL');
+            if (l.dateStr && l.tipe) matrixState[`${storeName}|${l.dateStr}|${l.tipe}`] = st;
+            appendLog(l.message, st);
+          });
+        }
+
+        const opsDone = totalOk + totalFail;
+        document.getElementById('kpiOps').textContent = `${opsDone} / ${totalOps}`;
+        document.getElementById('kpiOk').textContent = totalOk;
+        document.getElementById('kpiFail').textContent = totalFail;
+        document.getElementById('kpiItems').textContent = totalItems.toLocaleString('id-ID');
+        document.getElementById('kpiAvg').textContent = doneStores ? Math.round(totalMsSum / doneStores) + 'ms' : '0ms';
+        document.getElementById('progressBar').style.width = `${Math.round((doneStores / totalStores) * 100)}%`;
+        document.getElementById('statusText').textContent = `Selesai ${doneStores} / ${totalStores} store...`;
+        renderMatrixGrid(pendingStores, selectedDates, selectedTipes);
+      }
+    }
+
+    const workers = [];
+    for (let i = 0; i < Math.min(concurrency, pendingStores.length); i++) workers.push(worker());
+    await Promise.all(workers);
+
+    clearInterval(timerInterval);
+    const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
+    document.getElementById('elapsedText').textContent = elapsed + 's';
+    document.getElementById('statusText').textContent = `Selesai dalam ${elapsed}s (${totalOk} OK, ${totalFail} skip/fail)`;
+    appendLog(`[SYS] Batch selesai dalam ${elapsed}s — ${totalOk} OK, ${totalFail} skip/fail, ${totalItems.toLocaleString('id-ID')} item tersinkron.`, 'SYS');
+    document.getElementById('btnCheck').disabled = false;
+  }
+
+  function runStoreBatch(payload) {
+    return new Promise(resolve => {
+      google.script.run
+        .withSuccessHandler(resolve)
+        .withFailureHandler(err => resolve({ logs: [{ success: false, status: 'ERROR', message: `[ERROR] ${err.message}` }], okCount: 0, failCount: 1, totalMs: 0, itemsTotal: 0 }))
+        .processStoreBatch(payload);
+    });
+  }
+
+  // ---- TERMINAL LOGGING ----
+  function appendLog(message, status) {
+    allLogs.push({ time: new Date().toTimeString().slice(0, 8), message, status });
+    renderLogs();
+  }
+
+  function setLogFilter(f) {
+    logFilter = f;
+    document.querySelectorAll('.log-filter').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.filter === f);
+    });
+    renderLogs();
+  }
+
+  function renderLogs() {
+    const box = document.getElementById('logBox');
+    const filtered = allLogs.filter(l => {
+      if (logFilter === 'OK') return l.status === 'OK';
+      if (logFilter === 'FAIL') return l.status === 'FAIL' || l.status === 'SKIP' || l.status === 'ERROR' || l.status === 'WARN';
+      return true;
+    });
+    document.getElementById('logCounter').textContent = `${filtered.length} baris`;
+    box.innerHTML = filtered.map(l => {
+      const cls = l.status === 'OK' ? 'log-ok' : (l.status === 'SKIP' || l.status === 'WARN') ? 'log-skip' : l.status === 'SYS' ? 'log-sys' : 'log-err';
+      return `<div class="log-in ${cls}"><span class="log-time">${escapeHtml(l.time)}</span>${escapeHtml(l.message)}</div>`;
+    }).join('');
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function clearLogs() { allLogs = []; renderLogs(); }
+  function copyLogs() {
+    const txt = allLogs.map(l => `${l.time} ${l.message}`).join('\n');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(() => appendLog('[SYS] Log disalin ke clipboard.', 'SYS')).catch(() => {
+        appendLog('[WARN] Browser memblokir akses clipboard otomatis.', 'WARN');
+      });
+    } else {
+      appendLog('[WARN] Clipboard tidak didukung di browser ini.', 'WARN');
+    }
+  }
+  function escapeHtml(str) {
+    return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
 </script>
 </template>

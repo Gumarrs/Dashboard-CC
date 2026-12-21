@@ -58,6 +58,7 @@ interface LiveSpreadsheetState {
   url: string;
   timeZone: string;
   extrasLoaded: boolean;
+  dirtySheets?: Set<number>;
   sheets: LiveSheetState[];
 }
 
@@ -1228,6 +1229,8 @@ export function createLiveWorkspaceServices(
           `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(ss.id)}/values/${encodeURIComponent(a1Full())}?valueInputOption=USER_ENTERED`,
           { method: 'PUT', body: { range: a1Full(), values: serialized } }
         );
+        if (!ss.dirtySheets) ss.dirtySheets = new Set<number>();
+        ss.dirtySheets.add(sheet.sheetId);
         return api;
       },
       setValue: (v: any) => api.setValues([[v]]),
@@ -1579,6 +1582,8 @@ export function createLiveWorkspaceServices(
           `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(ss.id)}/values/${encodeURIComponent(a1Full())}:clear`,
           { method: 'POST', body: {} }
         );
+        if (!ss.dirtySheets) ss.dirtySheets = new Set<number>();
+        ss.dirtySheets.add(sheet.sheetId);
         return api;
       },
       copyTo: (dest: any, copyPasteType?: string, transposed = false) => {
@@ -2045,7 +2050,20 @@ export function createLiveWorkspaceServices(
       ssCache.set(id, ssState);
       return wrapSpreadsheet(ssState);
     },
-    flush: () => {},
+    flush: () => {
+      // Invalidate cached values on sibling sheets of mutated spreadsheets so formula tabs (e.g. UPDATE) re-read fresh recalculated values
+      for (const ssState of ssCache.values()) {
+        if (!ssState.dirtySheets || ssState.dirtySheets.size === 0) continue;
+        for (const sh of ssState.sheets) {
+          if (!ssState.dirtySheets.has(sh.sheetId)) {
+            sh.valuesLoaded = false;
+            sh.loaded = false;
+            sh.rows = [];
+          }
+        }
+        ssState.dirtySheets.clear();
+      }
+    },
     CopyPasteType: {
       PASTE_NORMAL: 'PASTE_NORMAL',
       PASTE_VALUES: 'PASTE_VALUES',
@@ -2144,6 +2162,74 @@ export function createLiveWorkspaceServices(
         if (!copied?.id) throw new GoogleWorkspaceError('Drive.Files.copy gagal menyalin file.', 500);
         invalidateGlobalDriveCacheForUser(userKey);
         return { id: copied.id, name: copied.name };
+      },
+      create: (resource: { name?: string; title?: string; mimeType?: string; parents?: string[] }, mediaBlob?: any) => {
+        const metaObj: Record<string, any> = {
+          name: resource?.name || resource?.title || 'Untitled',
+          mimeType: resource?.mimeType || LIVE_MIME_MAP.GOOGLE_SHEETS
+        };
+        if (Array.isArray(resource?.parents) && resource.parents.length) {
+          metaObj.parents = resource.parents;
+        }
+        if (mediaBlob && typeof mediaBlob.getBytes === 'function') {
+          const boundary = 'cc_edas_boundary_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+          const contentMime = (typeof mediaBlob.getContentType === 'function' && mediaBlob.getContentType()) || 'application/octet-stream';
+          const fileBytes = Buffer.from(mediaBlob.getBytes());
+          const part1 = Buffer.from(
+            `--${boundary}\r\n` +
+              `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+              `${JSON.stringify(metaObj)}\r\n` +
+              `--${boundary}\r\n` +
+              `Content-Type: ${contentMime}\r\n\r\n`,
+            'utf8'
+          );
+          const part2 = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');
+          const multipartBuf = Buffer.concat([part1, fileBytes, part2]);
+          const resp = syncGoogleRequest(
+            accessToken,
+            'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,mimeType',
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': `multipart/related; boundary=${boundary}`
+              },
+              bodyBase64: multipartBuf.toString('base64')
+            }
+          );
+          if (!resp.ok) {
+            let errMsg = `Drive.Files.create gagal (HTTP ${resp.status})`;
+            try {
+              const parsed = resp.bodyText ? JSON.parse(resp.bodyText) : null;
+              if (parsed?.error?.message) errMsg = parsed.error.message;
+            } catch {}
+            throw new GoogleWorkspaceError(errMsg, resp.status);
+          }
+          const created = resp.bodyText ? JSON.parse(resp.bodyText) : {};
+          if (!created?.id) throw new GoogleWorkspaceError('Drive.Files.create gagal membuat file.', 500);
+          invalidateGlobalDriveCacheForUser(userKey);
+          return { id: created.id, name: created.name, mimeType: created.mimeType };
+        }
+        const created = fetchGoogleJson<any>(
+          accessToken,
+          'https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id,name,mimeType',
+          { method: 'POST', body: metaObj }
+        );
+        if (!created?.id) throw new GoogleWorkspaceError('Drive.Files.create gagal membuat file.', 500);
+        invalidateGlobalDriveCacheForUser(userKey);
+        return { id: created.id, name: created.name, mimeType: created.mimeType };
+      },
+      remove: (fileId: string) => {
+        ssCache.delete(fileId);
+        const resp = syncGoogleRequest(
+          accessToken,
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`,
+          { method: 'DELETE' }
+        );
+        if (!resp.ok && resp.status !== 404) {
+          throw new GoogleWorkspaceError(`Drive.Files.remove gagal (HTTP ${resp.status})`, resp.status);
+        }
+        invalidateGlobalDriveCacheForUser(userKey);
+        return { ok: true };
       }
     }
   };
